@@ -18,7 +18,7 @@ class User extends Type {
 
 class Post extends Type {
   author = one(User);
-  title = str({ type: "varchar", length: 120 });
+  title = str({ datatype: "varchar", length: 120 });
 }
 
 const db = await SQLiteConnection.new([User, Post], "app.db");
