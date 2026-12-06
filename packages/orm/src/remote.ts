@@ -180,7 +180,7 @@ class Remote extends Connection {
 
       const scalar = (field: Field, value: unknown) => {
         const ok = value === null || typeof value == "string" || typeof value == "number" || (
-          !("entity" in field) && (typeof value == "boolean" || value instanceof Date || field.type == "json")
+          !("entity" in field) && (typeof value == "boolean" || value instanceof Date || field.datatype == "json")
         );
 
         if (!ok)

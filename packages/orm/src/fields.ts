@@ -16,16 +16,16 @@ export type Infer<T extends any[], Base> =
   Has<T, Omissible> extends true ? Optional<Marked<T, Base>> :
   Marked<T, Base>;
 
-type DataTypes<Types> =
-  [Exclude<keyof Types, "default">] extends [never] ? string : Exclude<keyof Types, "default">;
+type NameOf<D> =
+  [Exclude<keyof D, "default">] extends [never] ? string : Exclude<keyof D, "default">;
 
-type OptionsOf<Types, Base> =
-  | Config<Types extends { default: infer D } ? D : Base>
-  | { [I in Exclude<keyof Types, "default">]: Partial<Types[I]> & { type: I } }[Exclude<keyof Types, "default">];
+type OptionsOf<Datatypes, Base> =
+  | Config<Datatypes extends { default: infer D } ? D : Base>
+  | { [I in Exclude<keyof Datatypes, "default">]: Partial<Datatypes[I]> & { datatype: I } }[Exclude<keyof Datatypes, "default">];
 
-type Exact<T extends any[], Types> = {
-  [K in keyof T]: T[K] extends { type: infer I extends keyof Types }
-    ? T[K] & { [X in Exclude<keyof T[K], keyof Types[I]>]: never }
+type Exact<T extends any[], Datatypes> = {
+  [K in keyof T]: T[K] extends { datatype: infer I extends keyof Datatypes }
+    ? T[K] & { [X in Exclude<keyof T[K], keyof Datatypes[I]>]: never }
     : T[K]
 };
 
@@ -115,10 +115,10 @@ function column<T>(helper: Function, Type: new (key: string) => Field, ...config
 }
 
 /** A field helper with options preset - from `.and()`. Same signature; presets apply before the options given. */
-interface Preset<Options, Types, Base, P extends any[]> {
-  <T extends Options[]>(...config: T & Exact<T, Types>): Infer<[...P, ...T], Base>;
+interface Preset<Options, Datatypes, Base, P extends any[]> {
+  <T extends Options[]>(...config: T & Exact<T, Datatypes>): Infer<[...P, ...T], Base>;
   /** Preset more options on top of these. */
-  and<Q extends Options[]>(...preset: Q & Exact<Q, Types>): Preset<Options, Types, Base, [...P, ...Q]>;
+  and<Q extends Options[]>(...preset: Q & Exact<Q, Datatypes>): Preset<Options, Datatypes, Base, [...P, ...Q]>;
   /** The helper it presets - a connection stores its fields as that helper's. */
   readonly base: Function;
 }
@@ -137,7 +137,7 @@ function derive(base: Function, preset: unknown[], at: number): Function {
 }
 
 class StringColumn extends Field<string> {
-  declare type: str.DataType;
+  declare datatype: str.Datatype;
   declare collate?: string;
 
   set(value: unknown) {
@@ -157,24 +157,24 @@ class StringColumn extends Field<string> {
 declare namespace str {
   /** Unbounded text - the default. */
   interface Text extends StringColumn {
-    type: "text";
+    datatype: "text";
   }
 
   /** Text up to `length` characters. */
   interface VarChar extends StringColumn {
-    type: "varchar";
+    datatype: "varchar";
     length: number;
   }
 
   /** Fixed-length text of `length` characters. */
   interface Char extends StringColumn {
-    type: "char";
+    datatype: "char";
     length: number;
   }
 
   /** A UUID. As a `key`, a UUIDv7 is generated on insert when absent. */
   interface UUID extends StringColumn {
-    type: "uuid";
+    datatype: "uuid";
   }
 
   /**
@@ -182,7 +182,7 @@ declare namespace str {
    *
    * `default` is the datatype used when none is given, and types a plain options object.
    */
-  interface Types {
+  interface Datatypes {
     default: Text;
     text: Text;
     varchar: VarChar;
@@ -191,18 +191,18 @@ declare namespace str {
   }
 
   /** Name of a `str()` datatype. */
-  type DataType = DataTypes<Types>;
+  type Datatype = NameOf<Datatypes>;
 
   /** One option of `str()` - `null`, a modifier, a datatype, or an object of column options. */
-  type Options = OptionsOf<Types, StringColumn>;
+  type Options = OptionsOf<Datatypes, StringColumn>;
 
   /**
    * `str` with options preset - same signature, presets first.
    *
    * @example
-   * const email = str.and({ type: "varchar", length: 255 }, unique);
+   * const email = str.and({ datatype: "varchar", length: 255 }, unique);
    */
-  let and: <P extends Options[]>(...preset: P & Exact<P, Types>) => Preset<Options, Types, string, P>;
+  let and: <P extends Options[]>(...preset: P & Exact<P, Datatypes>) => Preset<Options, Datatypes, string, P>;
 }
 
 /**
@@ -215,8 +215,8 @@ declare namespace str {
  * name = str(index);
  * bio = str(null, { column: "about" });
  */
-function str<T extends str.Options[]>(...config: T & Exact<T, str.Types>): Infer<T, string> {
-  return column(str, StringColumn, { kind: String, type: "text" }, ...config);
+function str<T extends str.Options[]>(...config: T & Exact<T, str.Datatypes>): Infer<T, string> {
+  return column(str, StringColumn, { kind: String, datatype: "text" }, ...config);
 }
 
 str.and = presets(str) as typeof str.and;
@@ -224,10 +224,10 @@ str.and = presets(str) as typeof str.and;
 /**
  * A string column.
  *
- * @deprecated Use `key({ type: "uuid" })` for an id, or `str({ type: "uuid" })` for a column.
+ * @deprecated Use `key({ datatype: "uuid" })` for an id, or `str({ datatype: "uuid" })` for a column.
  */
-function uuid<T extends str.Options[]>(...config: T & Exact<T, str.Types>): Infer<T, string> {
-  return column(str, StringColumn, { kind: String, type: "text" }, ...config);
+function uuid<T extends str.Options[]>(...config: T & Exact<T, str.Datatypes>): Infer<T, string> {
+  return column(str, StringColumn, { kind: String, datatype: "text" }, ...config);
 }
 
 const RANGE: Record<string, [number, number]> = {
@@ -237,7 +237,7 @@ const RANGE: Record<string, [number, number]> = {
 };
 
 class NumericColumn extends Field<number> {
-  declare type: num.DataType;
+  declare datatype: num.Datatype;
   declare precision?: number;
   declare scale?: number;
 
@@ -248,14 +248,14 @@ class NumericColumn extends Field<number> {
     if (typeof value !== "number" || isNaN(value))
       throw new Error(`Got '${value}' but value must be a number.`);
 
-    const { type, precision, scale } = this;
-    const range = RANGE[type];
+    const { datatype, precision, scale } = this;
+    const range = RANGE[datatype];
 
     if (range) {
       const [min, max] = range;
 
       if (value !== Math.floor(value) || value < min || value > max)
-        throw new Error(`Value ${value} out of range for ${type}.`);
+        throw new Error(`Value ${value} out of range for ${datatype}.`);
     }
     else if (precision !== undefined) {
       const [whole, fraction = ""] = Math.abs(value).toString().split('.');
@@ -274,39 +274,39 @@ class NumericColumn extends Field<number> {
 declare namespace num {
   /** 32-bit integer - the default. A fraction or a value out of range throws on write. */
   interface Integer extends NumericColumn {
-    type: "integer";
+    datatype: "integer";
   }
 
   /** 16-bit integer. A fraction or a value out of range throws on write. */
   interface SmallInt extends NumericColumn {
-    type: "smallint";
+    datatype: "smallint";
   }
 
   /** 64-bit integer. A fraction throws on write. */
   interface BigInt extends NumericColumn {
-    type: "bigint";
+    datatype: "bigint";
   }
 
   /** Single-precision floating point. */
   interface Real extends NumericColumn {
-    type: "real";
+    datatype: "real";
   }
 
   /** Double-precision floating point. */
   interface Double extends NumericColumn {
-    type: "double";
+    datatype: "double";
   }
 
   /** Exact decimal of `precision` digits, `scale` after the point. A value past either throws on write. */
   interface Decimal extends NumericColumn {
-    type: "decimal";
+    datatype: "decimal";
     precision: number;
     scale: number;
   }
 
   /** Exact decimal, as `decimal`. */
   interface Numeric extends NumericColumn {
-    type: "numeric";
+    datatype: "numeric";
     precision: number;
     scale: number;
   }
@@ -316,7 +316,7 @@ declare namespace num {
    *
    * `default` is the datatype used when none is given, and types a plain options object.
    */
-  interface Types {
+  interface Datatypes {
     default: Integer;
     integer: Integer;
     smallint: SmallInt;
@@ -328,13 +328,13 @@ declare namespace num {
   }
 
   /** Name of a `num()` datatype. */
-  type DataType = DataTypes<Types>;
+  type Datatype = NameOf<Datatypes>;
 
   /** One option of `num()` - `null`, a modifier, a datatype, or an object of column options. */
-  type Options = OptionsOf<Types, NumericColumn>;
+  type Options = OptionsOf<Datatypes, NumericColumn>;
 
   /** `num` with options preset - same signature, presets first. */
-  let and: <P extends Options[]>(...preset: P & Exact<P, Types>) => Preset<Options, Types, number, P>;
+  let and: <P extends Options[]>(...preset: P & Exact<P, Datatypes>) => Preset<Options, Datatypes, number, P>;
 }
 
 /**
@@ -342,14 +342,14 @@ declare namespace num {
  *
  * A 32-bit integer unless another datatype is given. A write throws for a non-number, `NaN`, a value outside an integer type, or past a decimal's precision or scale.
  */
-function num<T extends num.Options[]>(...config: T & Exact<T, num.Types>): Infer<T, number> {
-  return column(num, NumericColumn, { kind: Number, type: "integer" }, ...config);
+function num<T extends num.Options[]>(...config: T & Exact<T, num.Datatypes>): Infer<T, number> {
+  return column(num, NumericColumn, { kind: Number, datatype: "integer" }, ...config);
 }
 
 num.and = presets(num) as typeof num.and;
 
 class BooleanColumn extends Field<boolean> {
-  declare type: bool.DataType;
+  declare datatype: bool.Datatype;
 
   set(value: unknown) {
     if (value == null)
@@ -365,7 +365,7 @@ class BooleanColumn extends Field<boolean> {
 declare namespace bool {
   /** True or false - the default. */
   interface Boolean extends BooleanColumn {
-    type: "boolean";
+    datatype: "boolean";
   }
 
   /**
@@ -373,24 +373,24 @@ declare namespace bool {
    *
    * `default` is the datatype used when none is given, and types a plain options object.
    */
-  interface Types {
+  interface Datatypes {
     default: Boolean;
     boolean: Boolean;
   }
 
   /** Name of a `bool()` datatype. */
-  type DataType = DataTypes<Types>;
+  type Datatype = NameOf<Datatypes>;
 
   /** One option of `bool()` - `null`, a modifier, a datatype, or an object of column options. */
-  type Options = OptionsOf<Types, BooleanColumn>;
+  type Options = OptionsOf<Datatypes, BooleanColumn>;
 
   /** `bool` with options preset - same signature, presets first. */
-  let and: <P extends Options[]>(...preset: P & Exact<P, Types>) => Preset<Options, Types, boolean, P>;
+  let and: <P extends Options[]>(...preset: P & Exact<P, Datatypes>) => Preset<Options, Datatypes, boolean, P>;
 }
 
 /** A boolean column - options as `str()`. A write throws for a non-boolean. */
-function bool<T extends bool.Options[]>(...config: T & Exact<T, bool.Types>): Infer<T, boolean> {
-  return column(bool, BooleanColumn, { kind: Boolean, type: "boolean" }, ...config);
+function bool<T extends bool.Options[]>(...config: T & Exact<T, bool.Datatypes>): Infer<T, boolean> {
+  return column(bool, BooleanColumn, { kind: Boolean, datatype: "boolean" }, ...config);
 }
 
 bool.and = presets(bool) as typeof bool.and;
@@ -398,7 +398,7 @@ bool.and = presets(bool) as typeof bool.and;
 const DAY = /^(\d{4})-(\d\d)-(\d\d)/;
 
 class TimeColumn extends Field<Date> {
-  declare type: date.DataType;
+  declare datatype: date.Datatype;
   declare precision?: number;
 
   set(value: unknown): Date | string | undefined {
@@ -412,7 +412,7 @@ class TimeColumn extends Field<Date> {
     if (!date || isNaN(date.getTime()))
       throw new Error(`Got '${value}' but value must be a Date or date string.`);
 
-    return this.type === "date" ? day(date) : date;
+    return this.datatype === "date" ? day(date) : date;
   }
 
   get(value: unknown) {
@@ -420,7 +420,7 @@ class TimeColumn extends Field<Date> {
   }
 
   private parse(value: string | number | Date){
-    const day = this.type === "date" && typeof value == "string" && DAY.exec(value);
+    const day = this.datatype === "date" && typeof value == "string" && DAY.exec(value);
     return day ? new Date(+day[1], +day[2] - 1, +day[3]) : new Date(value);
   }
 }
@@ -436,7 +436,7 @@ type Updated = { readonly fallback: typeof now; readonly update: typeof now };
 declare namespace date {
   /** Date and time - the default. `timezone` keeps the offset where the store can. */
   interface Timestamp extends TimeColumn {
-    type: "timestamp";
+    datatype: "timestamp";
     timezone?: boolean;
   }
 
@@ -446,12 +446,12 @@ declare namespace date {
    * A Date gives its local day; a `YYYY-MM-DD` string is that day. It reaches a connection as `YYYY-MM-DD`, so each side reads it in its own time zone.
    */
   interface Day extends TimeColumn {
-    type: "date";
+    datatype: "date";
   }
 
   /** Time of day, read on 1970-01-01. `timezone` keeps the offset where the store can. */
   interface Time extends TimeColumn {
-    type: "time";
+    datatype: "time";
     timezone?: boolean;
   }
 
@@ -460,7 +460,7 @@ declare namespace date {
    *
    * `default` is the datatype used when none is given, and types a plain options object.
    */
-  interface Types {
+  interface Datatypes {
     default: Timestamp;
     timestamp: Timestamp;
     date: Day;
@@ -468,13 +468,13 @@ declare namespace date {
   }
 
   /** Name of a `date()` datatype. */
-  type DataType = DataTypes<Types>;
+  type Datatype = NameOf<Datatypes>;
 
   /** One option of `date()` - `null`, a modifier, a datatype, or an object of column options. */
-  type Options = OptionsOf<Types, TimeColumn>;
+  type Options = OptionsOf<Datatypes, TimeColumn>;
 
   /** `date` with options preset - same signature, presets first. */
-  let and: <P extends Options[]>(...preset: P & Exact<P, Types>) => Preset<Options, Types, Date, P>;
+  let and: <P extends Options[]>(...preset: P & Exact<P, Datatypes>) => Preset<Options, Datatypes, Date, P>;
 
   /**
    * A Date column set to now on insert and never updated - the class's recency.
@@ -482,14 +482,14 @@ declare namespace date {
    * Upserts leave it. An update giving it fails to compile and throws.
    * `one()`, `query()` and `load()` without a filter take the newest first by it, then by `id` for rows created the same millisecond. A class declares at most one.
    */
-  let created: Preset<Options, Types, Date, [Created]>;
+  let created: Preset<Options, Datatypes, Date, [Created]>;
 
   /**
    * A Date column set to now on insert and on every update or upsert not giving it.
    *
    * Underneath, `date.and({ fallback: now, update: now })`.
    */
-  let updated: Preset<Options, Types, Date, [Updated]>;
+  let updated: Preset<Options, Datatypes, Date, [Updated]>;
 }
 
 /**
@@ -497,8 +497,8 @@ declare namespace date {
  *
  * A write takes a Date, a date string or epoch milliseconds, and throws for anything unparseable. `0` and `""` count as no value.
  */
-function date<T extends date.Options[]>(...config: T & Exact<T, date.Types>): Infer<T, Date> {
-  return column(date, TimeColumn, { kind: Date, type: "timestamp" }, ...config);
+function date<T extends date.Options[]>(...config: T & Exact<T, date.Datatypes>): Infer<T, Date> {
+  return column(date, TimeColumn, { kind: Date, datatype: "timestamp" }, ...config);
 }
 
 date.and = presets(date) as typeof date.and;
@@ -524,7 +524,7 @@ function json<T>(config?: Config): Field.Object<T>;
 function json<T>(...config: Config[]){
   return column<Field.Object<T>>(json, Field, {
     kind: Object,
-    type: "json",
+    datatype: "json",
     set: (value: T) => value ?? null,
     get: (value: T) => value ?? undefined
   }, ...config);
@@ -582,8 +582,8 @@ function record(type: Type.Class, subject: Type, read: () => readonly unknown[])
 }
 
 type KeyType<T extends any[]> =
-  Has<T, { type: str.DataType }> extends true
-    ? Has<T, { type: "uuid" }> extends true ? Optional<string> : string
+  Has<T, { datatype: str.Datatype }> extends true
+    ? Has<T, { datatype: "uuid" }> extends true ? Optional<string> : string
     : Has<T, { increment: false }> extends true ? number : Optional<number>;
 
 const INTEGER = new Set(["integer", "smallint", "bigint"]);
@@ -610,19 +610,19 @@ function key<P extends readonly unknown[]>(read: () => readonly [...P]): Key<{ -
  * `{ column }` renames the column; the property stays `id`.
  *
  * @example
- * id = key({ type: "uuid" });
+ * id = key({ datatype: "uuid" });
  */
 function key<T extends (str.Options | num.Options)[]>(...config: T): KeyType<T>;
 function key(...config: any[]): unknown {
   if (typeof config[0] == "function")
     return composite(config[0]);
 
-  const type = config.reduce((type, opt) => opt && opt.type || type, undefined);
-  const numeric = !type || NUMERIC.has(type);
+  const datatype = config.reduce((found, opt) => opt && opt.datatype || found, undefined);
+  const numeric = !datatype || NUMERIC.has(datatype);
 
   return field(key => {
     const column = configure(new (numeric ? NumericColumn : StringColumn)(key), [
-      { helper: numeric ? num : str, kind: numeric ? Number : String, type: numeric ? "integer" : "text", primary: true, increment: !type || INTEGER.has(type) },
+      { helper: numeric ? num : str, kind: numeric ? Number : String, datatype: numeric ? "integer" : "text", primary: true, increment: !datatype || INTEGER.has(datatype) },
       ...config
     ]);
 
@@ -631,7 +631,7 @@ function key(...config: any[]): unknown {
 
       column.apply = (update, from, partial) => {
         if (!partial && from[key] === undefined)
-          if (type == "uuid")
+          if (datatype == "uuid")
             from = { ...from, [key]: uuidv7() };
           else
             throw new Error(`Missing required field: ${key}`);
@@ -710,7 +710,7 @@ const unique = { unique: true } as const;
 /** Modifier - `sync` creates an index named `<table>_<column>`. `{ index: "name" }` names it. */
 const index = { index: true } as const;
 
-export type { DataTypes, Exact, Has, Key, OptionsOf, Preset };
+export type { NameOf, Exact, Has, Key, OptionsOf, Preset };
 
 export {
   FIELDS,

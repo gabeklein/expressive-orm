@@ -53,9 +53,9 @@ class DataField extends Value {
     super();
   }
 
-  get datatype(){
+  get storage(){
     const { field, table } = this;
-    return field && table.parent.connection ? table.parent.connection._datatype(field) : "";
+    return field && table.parent.connection ? table.parent.connection._storage(field) : "";
   }
 
   toString(){
