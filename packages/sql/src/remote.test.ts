@@ -224,7 +224,7 @@ describe("remote", () => {
     const { remote, client, close } = await setup();
 
     expect(client.Claim.connection).toBe(remote);
-    expect(remote._datatype(client.Claim.fields.get("amount")!)).toBe("decimal");
+    expect(remote._storage(client.Claim.fields.get("amount")!)).toBe("decimal");
     expect(Type.connection).not.toBe(remote);
 
     await close();

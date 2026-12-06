@@ -67,7 +67,7 @@ describe("schema", () => {
 
   it("will refuse a datatype it can't store", async () => {
     class Doc extends Type {
-      blob = json({ type: "blob" });
+      blob = json({ datatype: "blob" });
     }
 
     expect(() => SQLiteConnection.new({ Doc })).toThrow("SQLiteConnection can't store json type 'blob' (Doc.blob).");
@@ -1509,7 +1509,7 @@ describe("timestamps", () => {
 
   it("will keep created on replace", async () => {
     class Image extends Type {
-      id = key({ type: "text", column: "name" });
+      id = key({ datatype: "text", column: "name" });
       prompt = str(null);
       created = date.created();
       mtime = date.updated();
@@ -1527,7 +1527,7 @@ describe("timestamps", () => {
 
   it("will compare and write the database time", async () => {
     class Session extends Type {
-      id = key({ type: "text" });
+      id = key({ datatype: "text" });
       expires = date();
     }
 
@@ -1584,7 +1584,7 @@ describe("timestamps", () => {
 
   describe("storage", () => {
     class Session extends Type {
-      id = key({ type: "text" });
+      id = key({ datatype: "text" });
       created = date.created();
       expires = date();
     }
@@ -1812,7 +1812,7 @@ describe("plan", () => {
 
   it("will throw for a column without a datatype", async () => {
     class Foo extends Type {
-      bar = str({ type: "" as "text" });
+      bar = str({ datatype: "" as "text" });
     }
 
     await expect(open([Foo])).rejects.toThrow("SQLiteConnection can't store str type '' (Foo.bar).");
@@ -1880,7 +1880,7 @@ describe("plan", () => {
     class Post extends Type {
       title = str();
       rank = num(null);
-      score = num({ type: "real", nullable: true });
+      score = num({ datatype: "real", nullable: true });
       note = str(null);
     }
 
@@ -1963,7 +1963,7 @@ describe("plan", () => {
     class Post extends Type {
       title = str();
       rank = num(null);
-      score = num({ type: "real", nullable: true });
+      score = num({ datatype: "real", nullable: true });
     }
 
     const { conn, db } = await open([Post],
@@ -2937,7 +2937,7 @@ describe("session", () => {
 describe("recency", () => {
   it("will take the newest by a created column", async () => {
     class Note extends Type {
-      id = key({ type: "uuid" });
+      id = key({ datatype: "uuid" });
       text = str();
       made = date.created();
     }
@@ -2959,7 +2959,7 @@ describe("recency", () => {
 
   it("will read a filter in batches, newest first", async () => {
     class Item extends Type {
-      id = key({ type: "text" });
+      id = key({ datatype: "text" });
       group = num();
       made = date.created();
     }

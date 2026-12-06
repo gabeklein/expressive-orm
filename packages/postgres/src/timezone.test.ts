@@ -21,10 +21,10 @@ describe.each(["Asia/Tokyo", "America/Los_Angeles", "UTC"])("in %s", zone => {
 
   it("will round trip a calendar day and a timestamp", async () => {
     class Event extends Type {
-      day = date({ type: "date" });
+      day = date({ datatype: "date" });
       at = date();
       zoned = date({ timezone: true });
-      clock = date({ type: "time" });
+      clock = date({ datatype: "time" });
     }
 
     const pg = new PGlite();

@@ -19,7 +19,7 @@ function codec(field: Field){
 
 function datatype(define: () => unknown){
   const field = column(define);
-  return codec(field).datatype(field);
+  return codec(field).storage(field);
 }
 
 function encode(define: () => unknown, value: unknown){
@@ -35,24 +35,24 @@ function decode(define: () => unknown, value: unknown){
 describe("datatype", () => {
   it("will render str", () => {
     expect(datatype(() => str())).toBe("text");
-    expect(datatype(() => str({ type: "varchar", length: 40 }))).toBe("varchar(40)");
-    expect(datatype(() => str({ type: "char", length: 3 }))).toBe("char(3)");
-    expect(datatype(() => str({ type: "text", length: 3 }))).toBe("text");
-    expect(datatype(() => str({ type: "text", collate: "C" }))).toBe('text COLLATE "C"');
-    expect(datatype(() => str({ type: "uuid" }))).toBe("uuid");
+    expect(datatype(() => str({ datatype: "varchar", length: 40 }))).toBe("varchar(40)");
+    expect(datatype(() => str({ datatype: "char", length: 3 }))).toBe("char(3)");
+    expect(datatype(() => str({ datatype: "text", length: 3 }))).toBe("text");
+    expect(datatype(() => str({ datatype: "text", collate: "C" }))).toBe('text COLLATE "C"');
+    expect(datatype(() => str({ datatype: "uuid" }))).toBe("uuid");
   })
 
   it("will render num", () => {
     expect(datatype(() => num())).toBe("integer");
-    expect(datatype(() => num({ type: "double" }))).toBe("double precision");
-    expect(datatype(() => num({ type: "decimal", precision: 10, scale: 2 }))).toBe("decimal(10,2)");
-    expect(datatype(() => num({ type: "numeric", precision: 4 } as const))).toBe("numeric(4)");
+    expect(datatype(() => num({ datatype: "double" }))).toBe("double precision");
+    expect(datatype(() => num({ datatype: "decimal", precision: 10, scale: 2 }))).toBe("decimal(10,2)");
+    expect(datatype(() => num({ datatype: "numeric", precision: 4 } as const))).toBe("numeric(4)");
   })
 
   it("will render bool, date and json", () => {
     expect(datatype(() => bool())).toBe("boolean");
     expect(datatype(() => date())).toBe("timestamp");
-    expect(datatype(() => date({ type: "timestamp", precision: 3 }))).toBe("timestamp(3)");
+    expect(datatype(() => date({ datatype: "timestamp", precision: 3 }))).toBe("timestamp(3)");
     expect(datatype(() => json())).toBe("text");
   })
 })
@@ -62,8 +62,8 @@ describe("encode", () => {
     const at = new Date("2023-01-15T14:30:45.123Z");
 
     expect(encode(() => date(), at)).toBe("2023-01-15T14:30:45.123Z");
-    expect(encode(() => date({ type: "date" }), at)).toBe("2023-01-15");
-    expect(encode(() => date({ type: "time" }), at)).toBe("14:30:45");
+    expect(encode(() => date({ datatype: "date" }), at)).toBe("2023-01-15");
+    expect(encode(() => date({ datatype: "time" }), at)).toBe("14:30:45");
   })
 
   it("will store JSON as text", () => {
@@ -85,18 +85,18 @@ describe("decode", () => {
   })
 
   it("will return a calendar day as its text", () => {
-    expect(decode(() => date({ type: "date" }), "2023-01-15")).toBe("2023-01-15");
-    expect(decode(() => date({ type: "date" }), "2023-01-15T00:00:00")).toBe("2023-01-15");
-    expect(decode(() => date({ type: "date" }), new Date(999, 0, 15))).toBe("0999-01-15");
+    expect(decode(() => date({ datatype: "date" }), "2023-01-15")).toBe("2023-01-15");
+    expect(decode(() => date({ datatype: "date" }), "2023-01-15T00:00:00")).toBe("2023-01-15");
+    expect(decode(() => date({ datatype: "date" }), new Date(999, 0, 15))).toBe("0999-01-15");
   })
 
   it("will read a time on 1970-01-01", () => {
-    expect((decode(() => date({ type: "time" }), "14:30:45") as Date).toISOString()).toBe("1970-01-01T14:30:45.000Z");
+    expect((decode(() => date({ datatype: "time" }), "14:30:45") as Date).toISOString()).toBe("1970-01-01T14:30:45.000Z");
   })
 
   it("will read numbers from text", () => {
     expect(decode(() => num(), 3)).toBe(3);
-    expect(decode(() => num({ type: "decimal", precision: 4, scale: 2 }), "1.50")).toBe(1.5);
+    expect(decode(() => num({ datatype: "decimal", precision: 4, scale: 2 }), "1.50")).toBe(1.5);
   })
 
   it("will read booleans from integers", () => {
@@ -114,22 +114,22 @@ describe("decode", () => {
 describe("sqlite", () => {
   it("will render each type by its affinity", () => {
     class Parent extends Type {
-      id = key({ type: "bigint" });
+      id = key({ datatype: "bigint" });
     }
 
     class Every extends Type {
       text = str();
-      varchar = str({ type: "varchar", length: 8 });
-      uuid = str({ type: "uuid" });
+      varchar = str({ datatype: "varchar", length: 8 });
+      uuid = str({ datatype: "uuid" });
       int = num();
-      small = num({ type: "smallint" });
-      real = num({ type: "real" });
-      double = num({ type: "double" });
-      decimal = num({ type: "decimal", precision: 6, scale: 2 });
+      small = num({ datatype: "smallint" });
+      real = num({ datatype: "real" });
+      double = num({ datatype: "double" });
+      decimal = num({ datatype: "decimal", precision: 6, scale: 2 });
       flag = bool();
       at = date();
-      day = date({ type: "date" });
-      time = date({ type: "time" });
+      day = date({ datatype: "date" });
+      time = date({ datatype: "time" });
       data = json();
       parent = one(Parent);
     }
@@ -159,9 +159,9 @@ describe("sqlite", () => {
   it("will round trip plain values", async () => {
     class Event extends Type {
       at = date();
-      day = date({ type: "date" });
+      day = date({ datatype: "date" });
       flag = bool();
-      amount = num({ type: "decimal", precision: 6, scale: 2 });
+      amount = num({ datatype: "decimal", precision: 6, scale: 2 });
       data = json<{ tags: string[] }>();
     }
 

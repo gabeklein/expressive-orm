@@ -30,11 +30,11 @@ describe("str", () => {
       class Users extends Type {
         text = str();
         optional = str({ nullable: true });
-        varchar = str({ type: "varchar", length: 100 });
-        optionalVarchar = str({ type: "varchar", length: 50, nullable: true });
+        varchar = str({ datatype: "varchar", length: 100 });
+        optionalVarchar = str({ datatype: "varchar", length: 50, nullable: true });
         optionalShorthand = str(null);
-        optionalVarcharCombined = str({ type: "varchar" }, { nullable: true });
-        optionalVarcharCombinedShorthand = str({ type: "varchar" }, null);
+        optionalVarcharCombined = str({ datatype: "varchar" }, { nullable: true });
+        optionalVarcharCombinedShorthand = str({ datatype: "varchar" }, null);
       }
 
       const { schema } = SchemaConnection.new([ Users ]);
@@ -56,8 +56,8 @@ describe("str", () => {
 
     it("will create varchar columns with length", async () => {
       class Profiles extends Type {
-        username = str({ type: "varchar", length: 50 });
-        bio = str({ type: "varchar", length: 200, nullable: true });
+        username = str({ datatype: "varchar", length: 50 });
+        bio = str({ datatype: "varchar", length: 200, nullable: true });
       }
 
       const { schema } = SchemaConnection.new([ Profiles ]);
@@ -74,7 +74,7 @@ describe("str", () => {
 
     it("will create char columns", async () => {
       class Settings extends Type {
-        code = str({ type: "char", length: 10 });
+        code = str({ datatype: "char", length: 10 });
       }
 
       const { schema } = SchemaConnection.new([ Settings ]);
@@ -91,7 +91,7 @@ describe("str", () => {
     it("will apply collation", async () => {
       class Localized extends Type {
         name = str({
-          type: "varchar",
+          datatype: "varchar",
           length: 100,
           collate: "en_US.utf8"
         });
@@ -115,10 +115,10 @@ describe("num", () => {
     it("will create basic numeric columns", async () => {
       class Numbers extends Type {
         int = num();
-        real = num({ type: "real" });
-        smallint = num({ type: "smallint" });
-        bigint = num({ type: "bigint" });
-        double = num({ type: "double" });
+        real = num({ datatype: "real" });
+        smallint = num({ datatype: "smallint" });
+        bigint = num({ datatype: "bigint" });
+        double = num({ datatype: "double" });
         optional = num({ nullable: true });
       }
 
@@ -140,9 +140,9 @@ describe("num", () => {
 
     it("will create numeric columns with precision and scale", async () => {
       class FinancialData extends Type {
-        price = num({ type: "numeric", precision: 10, scale: 2 });
-        total = num({ type: "numeric", precision: 15, scale: 4 });
-        percentage = num({ type: "numeric", precision: 5, scale: 2 });
+        price = num({ datatype: "numeric", precision: 10, scale: 2 });
+        total = num({ datatype: "numeric", precision: 15, scale: 4 });
+        percentage = num({ datatype: "numeric", precision: 5, scale: 2 });
       }
 
       const { schema } = SchemaConnection.new([ FinancialData ]);
@@ -187,8 +187,8 @@ describe("date", () => {
       class TimeRecords extends Type {
         created = date();
         updated = date({ nullable: true });
-        birthDate = date({ type: "date" });
-        startTime = date({ type: "time" });
+        birthDate = date({ datatype: "date" });
+        startTime = date({ datatype: "time" });
       }
 
       const { schema } = SchemaConnection.new([ TimeRecords ]);
@@ -208,16 +208,16 @@ describe("date", () => {
     it("will create time columns with precision and timezone", async () => {
       class EventLog extends Type {
         timestamp = date({
-          type: "timestamp",
+          datatype: "timestamp",
           precision: 6,
           timezone: true
         });
         localTime = date({
-          type: "time",
+          datatype: "time",
           precision: 3
         });
         utcTime = date({
-          type: "time",
+          datatype: "time",
           precision: 3,
           timezone: true
         });
@@ -254,7 +254,7 @@ describe("date", () => {
     });
 
     it("will store a timestamp with timezone as ISO", () => {
-      const field = codec(() => date({ type: "timestamp", timezone: true }));
+      const field = codec(() => date({ datatype: "timestamp", timezone: true }));
       const value = new Date("2023-01-15T14:30:45.123Z");
 
       expect(field.encode(value)).toBe("2023-01-15T14:30:45.123Z");
@@ -262,7 +262,7 @@ describe("date", () => {
     });
 
     it("will handle date type correctly", () => {
-      const field = codec(() => date({ type: "date" }));
+      const field = codec(() => date({ datatype: "date" }));
 
       expect(field.encode(new Date(2023, 0, 15, 14, 30))).toBe("2023-01-15");
       expect(field.decode("2023-01-15")).toBe("2023-01-15");
@@ -270,14 +270,14 @@ describe("date", () => {
     });
 
     it("will handle time type correctly", () => {
-      const field = codec(() => date({ type: "time" }));
+      const field = codec(() => date({ datatype: "time" }));
 
       expect(field.encode(new Date("2023-01-15T14:30:45.123Z"))).toBe("14:30:45");
       expect(field.decode("14:30:45")).toEqual(new Date("1970-01-01T14:30:45Z"));
     });
 
     it("will read time with timezone", () => {
-      const field = codec(() => date({ type: "time", timezone: true }));
+      const field = codec(() => date({ datatype: "time", timezone: true }));
 
       expect(field.decode("14:30:45+00")).toEqual(new Date("1970-01-01T14:30:45Z"));
       expect(field.decode("14:30:45.5+05:30")).toEqual(new Date("1970-01-01T09:00:45.5Z"));
@@ -288,10 +288,10 @@ describe("date", () => {
 describe("portability", () => {
   it("will render the shared vocabulary", async () => {
     class Shared extends Type {
-      key = str({ type: "uuid" });
-      handle = str({ type: "varchar", length: 3 });
-      double = num({ type: "double" });
-      decimal = num({ type: "decimal", precision: 8, scale: 2 });
+      key = str({ datatype: "uuid" });
+      handle = str({ datatype: "varchar", length: 3 });
+      double = num({ datatype: "double" });
+      decimal = num({ datatype: "decimal", precision: 8, scale: 2 });
       flag = bool();
       data = json();
       stamp = date();
@@ -316,7 +316,7 @@ describe("portability", () => {
 
   it("will refuse a datatype it can't store", () => {
     class Shared extends Type {
-      stamp = date({ type: "interval" as "time" });
+      stamp = date({ datatype: "interval" as "time" });
     }
 
     expect(() => SchemaConnection.new([ Shared ])).toThrow("SchemaConnection can't store date type 'interval' (Shared.stamp).");
@@ -324,12 +324,12 @@ describe("portability", () => {
 
   it("will reject a timezone without time", () => {
     // @ts-expect-error
-    column(() => date({ type: "date", timezone: true }));
+    column(() => date({ datatype: "date", timezone: true }));
   });
 
   it("will reject storage-only options", () => {
     // @ts-expect-error
-    column(() => bool({ type: "varchar", either: ["YES", "NO"] }));
+    column(() => bool({ datatype: "varchar", either: ["YES", "NO"] }));
     // @ts-expect-error
     column(() => num({ type: "serial" }));
   });

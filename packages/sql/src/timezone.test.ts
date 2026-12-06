@@ -21,9 +21,9 @@ describe.each(["Asia/Tokyo", "America/Los_Angeles", "UTC"])("in %s", zone => {
 
   async function open(){
     class Event extends Type {
-      day = date({ type: "date" });
+      day = date({ datatype: "date" });
       at = date();
-      clock = date({ type: "time" }, null);
+      clock = date({ datatype: "time" }, null);
     }
 
     const conn = SQLiteConnection.new([Event]);
@@ -60,7 +60,7 @@ describe.each(["Asia/Tokyo", "America/Los_Angeles", "UTC"])("in %s", zone => {
 
   it("will keep the local day of a Date a driver parsed", () => {
     class Event extends Type {
-      day = date({ type: "date" });
+      day = date({ datatype: "date" });
     }
 
     const field = Event.fields.get("day")!;

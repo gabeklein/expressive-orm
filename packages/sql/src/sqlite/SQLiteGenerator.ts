@@ -6,7 +6,7 @@ import { Generator } from '../connection/Generator';
 export type Timestamps = "ms" | "seconds" | "iso";
 
 export function now(field?: Field, timestamps: Timestamps = "ms"){
-  switch (field?.type) {
+  switch (field?.datatype) {
     case "date":
       return "date('now')";
     case "time":

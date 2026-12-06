@@ -16,26 +16,26 @@ function column(define: () => unknown){
 describe("sql", () => {
   it("will declare a portable datatype", () => {
     const pick = (define: () => unknown) => {
-      const { type, length, precision, scale } = column(define) as Field & { precision?: number, scale?: number };
-      return { type, length, precision, scale };
+      const { datatype, length, precision, scale } = column(define) as Field & { precision?: number, scale?: number };
+      return { datatype, length, precision, scale };
     };
 
-    expect(pick(() => str(sql.text))).toMatchObject({ type: "text" });
-    expect(pick(() => str(sql.varchar(40)))).toMatchObject({ type: "varchar", length: 40 });
-    expect(pick(() => str(sql.char(3)))).toMatchObject({ type: "char", length: 3 });
-    expect(pick(() => str(sql.uuid))).toMatchObject({ type: "uuid" });
-    expect(pick(() => num(sql.bigint))).toMatchObject({ type: "bigint" });
-    expect(pick(() => num(sql.real))).toMatchObject({ type: "real" });
-    expect(pick(() => num(sql.double))).toMatchObject({ type: "double" });
-    expect(pick(() => num(sql.smallint))).toMatchObject({ type: "smallint" });
-    expect(pick(() => num(sql.integer))).toMatchObject({ type: "integer" });
-    expect(pick(() => num(sql.decimal(10, 2)))).toMatchObject({ type: "decimal", precision: 10, scale: 2 });
-    expect(pick(() => num(sql.numeric(4)))).toMatchObject({ type: "numeric", precision: 4, scale: 0 });
-    expect(pick(() => num(sql.numeric(4, 2)))).toMatchObject({ type: "numeric", precision: 4, scale: 2 });
-    expect(pick(() => num(sql.decimal(4)))).toMatchObject({ type: "decimal", precision: 4, scale: 0 });
-    expect(pick(() => date(sql.timestamp))).toMatchObject({ type: "timestamp" });
-    expect(pick(() => date(sql.date))).toMatchObject({ type: "date" });
-    expect(pick(() => date(sql.time))).toMatchObject({ type: "time" });
+    expect(pick(() => str(sql.text))).toMatchObject({ datatype: "text" });
+    expect(pick(() => str(sql.varchar(40)))).toMatchObject({ datatype: "varchar", length: 40 });
+    expect(pick(() => str(sql.char(3)))).toMatchObject({ datatype: "char", length: 3 });
+    expect(pick(() => str(sql.uuid))).toMatchObject({ datatype: "uuid" });
+    expect(pick(() => num(sql.bigint))).toMatchObject({ datatype: "bigint" });
+    expect(pick(() => num(sql.real))).toMatchObject({ datatype: "real" });
+    expect(pick(() => num(sql.double))).toMatchObject({ datatype: "double" });
+    expect(pick(() => num(sql.smallint))).toMatchObject({ datatype: "smallint" });
+    expect(pick(() => num(sql.integer))).toMatchObject({ datatype: "integer" });
+    expect(pick(() => num(sql.decimal(10, 2)))).toMatchObject({ datatype: "decimal", precision: 10, scale: 2 });
+    expect(pick(() => num(sql.numeric(4)))).toMatchObject({ datatype: "numeric", precision: 4, scale: 0 });
+    expect(pick(() => num(sql.numeric(4, 2)))).toMatchObject({ datatype: "numeric", precision: 4, scale: 2 });
+    expect(pick(() => num(sql.decimal(4)))).toMatchObject({ datatype: "decimal", precision: 4, scale: 0 });
+    expect(pick(() => date(sql.timestamp))).toMatchObject({ datatype: "timestamp" });
+    expect(pick(() => date(sql.date))).toMatchObject({ datatype: "date" });
+    expect(pick(() => date(sql.time))).toMatchObject({ datatype: "time" });
   })
 
   it("will combine with null and other options", () => {
@@ -45,10 +45,10 @@ describe("sql", () => {
     }
 
     const seed: number | undefined = ({} as Image).seed;
-    const { nullable, type } = Image.fields.get("seed")!;
+    const { nullable, datatype } = Image.fields.get("seed")!;
     const { unique, length } = Image.fields.get("title")!;
 
-    expect({ nullable, type, unique, length, seed }).toEqual({ nullable: true, type: "bigint", unique: true, length: 120, seed: undefined });
+    expect({ nullable, datatype, unique, length, seed }).toEqual({ nullable: true, datatype: "bigint", unique: true, length: 120, seed: undefined });
   })
 
   it("will reject a datatype of another column", () => {

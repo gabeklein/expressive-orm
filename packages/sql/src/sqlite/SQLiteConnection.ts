@@ -588,7 +588,7 @@ function restored(field: Field, info: TableInfo){
   const found = info.type.toUpperCase();
   const expected = affinity(field);
 
-  if (target.type !== "timestamp" || found === expected || !["INTEGER", "TEXT"].includes(found))
+  if (target.datatype !== "timestamp" || found === expected || !["INTEGER", "TEXT"].includes(found))
     return;
 
   const mode = connection(field)["timestamps"];
@@ -712,18 +712,18 @@ function storage(timestamps: Timestamps): ReadonlyMap<Function, Connection.Codec
   const scale = timestamps == "seconds" ? 1000 : 1;
 
   return new Map(Array.from(codecs, ([helper, codec]) => {
-    const datatype = (field: Field) => AFFINITY[field.type];
+    const storage = (field: Field) => AFFINITY[field.datatype];
 
     if (helper !== date || timestamps == "iso")
-      return [helper, { ...codec, datatype }];
+      return [helper, { ...codec, storage }];
 
     return [helper, {
       ...codec,
-      datatype: (field: Field) => field.type == "timestamp" ? "INTEGER" : datatype(field),
-      encode: (field: Field, value: unknown) => field.type == "timestamp"
+      storage: (field: Field) => field.datatype == "timestamp" ? "INTEGER" : storage(field),
+      encode: (field: Field, value: unknown) => field.datatype == "timestamp"
         ? Math.floor((value as Date).getTime() / scale)
         : codec.encode(field, value),
-      decode: (field: Field, value: unknown) => field.type == "timestamp" && typeof value == "number"
+      decode: (field: Field, value: unknown) => field.datatype == "timestamp" && typeof value == "number"
         ? new Date(value * scale)
         : codec.decode(field, value)
     }];
@@ -741,7 +741,7 @@ function connection(field: Field){
 }
 
 function affinity(field: Field){
-  return connection(field)._datatype(field);
+  return connection(field)._storage(field);
 }
 
 function literal(field: Field, value: unknown){

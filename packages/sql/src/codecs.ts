@@ -5,62 +5,62 @@ type Codec = Connection.Codec;
 type Sized = Field & { precision?: number, scale?: number, collate?: string };
 
 const text: Codec = {
-  types: ["text", "varchar", "char", "uuid"],
-  datatype({ type, length, collate }: Sized){
-    let datatype = type;
+  datatypes: ["text", "varchar", "char", "uuid"],
+  storage({ datatype, length, collate }: Sized){
+    let storage: string = datatype;
 
-    if (type.endsWith("char") && length)
-      datatype += `(${length})`;
+    if (datatype.endsWith("char") && length)
+      storage += `(${length})`;
 
     if (collate)
-      datatype += ` COLLATE "${collate}"`;
+      storage += ` COLLATE "${collate}"`;
 
-    return datatype;
+    return storage;
   },
   encode: (_field, value) => value,
   decode: (_field, value) => value
 };
 
 const number: Codec = {
-  types: ["integer", "smallint", "bigint", "real", "double", "numeric", "decimal"],
-  datatype({ type, precision, scale }: Sized){
-    if (type === "double")
+  datatypes: ["integer", "smallint", "bigint", "real", "double", "numeric", "decimal"],
+  storage({ datatype, precision, scale }: Sized){
+    if (datatype === "double")
       return "double precision";
 
     if (precision !== undefined)
-      return type + (scale === undefined ? `(${precision})` : `(${precision},${scale})`);
+      return datatype + (scale === undefined ? `(${precision})` : `(${precision},${scale})`);
 
-    return type;
+    return datatype;
   },
   encode: (_field, value) => value,
   decode: (_field, value) => typeof value == "number" ? value : parseFloat(value as string)
 };
 
 const boolean: Codec = {
-  types: ["boolean"],
-  datatype: () => "boolean",
+  datatypes: ["boolean"],
+  storage: () => "boolean",
   encode: (_field, value) => value,
   decode: (_field, value) => value === true || value === 1
 };
 
 const time: Codec = {
-  types: ["timestamp", "date", "time"],
-  datatype({ type, precision }: Sized){
-    return precision === undefined ? type : `${type}(${precision})`;
+  datatypes: ["timestamp", "date", "time"],
+  storage({ datatype, precision }: Sized){
+    return precision === undefined ? datatype : `${datatype}(${precision})`;
   },
-  encode({ type }, value){
-    if (type === "date")
+  encode({ datatype }, value){
+    if (datatype === "date")
       return value;
 
     const iso = (value as Date).toISOString();
 
-    return type === "time" ? iso.slice(11, 19) : iso;
+    return datatype === "time" ? iso.slice(11, 19) : iso;
   },
-  decode({ type }, value){
-    if (type === "date")
+  decode({ datatype }, value){
+    if (datatype === "date")
       return typeof value === "string" ? value.slice(0, 10) : day(value as Date);
 
-    if (typeof value === "string" && type === "time")
+    if (typeof value === "string" && datatype === "time")
       return new Date(`1970-01-01T${value}Z`);
 
     if (typeof value === "string" && /^\d{4}-\d\d-\d\d \d\d:\d\d:\d\d(\.\d+)?$/.test(value))
@@ -79,8 +79,8 @@ function pad(part: number, index: number){
 }
 
 const object: Codec = {
-  types: ["json"],
-  datatype: () => "text",
+  datatypes: ["json"],
+  storage: () => "text",
   encode: (_field, value) => JSON.stringify(value),
   decode(_field, value){
     try {
@@ -97,7 +97,7 @@ const object: Codec = {
  *
  * `str` as text, `num` as its numeric type, `bool` as boolean, `json` as JSON text.
  * `date` as ISO 8601 text - a `timestamp` in UTC to the millisecond, a `time` as UTC `HH:MM:SS`.
- * A `date` type is a calendar day: it arrives and leaves as `YYYY-MM-DD` and is stored as is; a driver's Date reads as its local day.
+ * A `date` datatype is a calendar day: it arrives and leaves as `YYYY-MM-DD` and is stored as is; a driver's Date reads as its local day.
  * A dialect replaces entries it stores differently.
  */
 const codecs: ReadonlyMap<Function, Codec> = new Map<Function, Codec>([
