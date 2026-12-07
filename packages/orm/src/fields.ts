@@ -34,6 +34,15 @@ declare const crypto: { getRandomValues<T extends Uint8Array>(array: T): T };
 const FIELDS = new WeakMap<Function, Map<string, Field>>();
 const PEEK = new WeakSet<Type>();
 
+function peek(entity: Type, key: string): unknown {
+  try {
+    return (entity.is as any)[key];
+  }
+  catch (error) {
+    Promise.resolve(error).then(undefined, () => {});
+  }
+}
+
 let PLACEHOLDER: Type | boolean = false;
 let WRITING = false;
 
@@ -715,6 +724,7 @@ export type { DataTypes, Exact, Has, Key, OptionsOf, Preset };
 export {
   FIELDS,
   PEEK,
+  peek,
   RECENT,
   Field,
   placeholder,
