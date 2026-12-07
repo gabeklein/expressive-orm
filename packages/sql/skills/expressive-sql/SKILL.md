@@ -87,7 +87,7 @@ function hosted(db: Binding): Engine {
 
 ### Raw SQL
 
-`db.raw` holds builders for a statement `Query` can't express, like a report over window functions - `sql`, `all`, `any` and `list`. Destructure them once; each works on its own. Every value binds as a parameter in the dialect's placeholders - `?` on SQLite, `$1` on Postgres - so the same query runs on either, and a value never splices into the text. A statement runs where the connection's own statements run: inside `db.session(fn, engine)` on that engine, inside `db.transaction(fn)` in that transaction.
+`db.raw` holds builders for a statement `Query` can't express, like a report over window functions - `sql`, `all`, `any` and `list`, and for entity tables `table` and `select`. Destructure them once; each works on its own. Every value binds as a parameter in the dialect's placeholders - `?` on SQLite, `$1` on Postgres - so the same query runs on either, and a value never splices into the text. A statement runs where the connection's own statements run: inside `db.session(fn, engine)` on that engine, inside `db.transaction(fn)` in that transaction.
 
 ```ts
 const { sql, all, any, list } = db.raw;
@@ -114,6 +114,34 @@ const changed = await sql`DELETE FROM post WHERE created < ${cutoff}`.run();
 - On SQLite, a Date binds in the connection's `timestamps` storage, a boolean as 0 or 1.
 - A failure rejects with `Error running SQL: <message>` and the statement; `String(fragment)` is the statement, formatted.
 - `db.prepare(text)` takes rendered SQL in the dialect's own placeholders, as `sql` does underneath - `.all(params)` and `.run(params)`.
+
+#### Entity tables in raw SQL
+
+Optional - plain `sql` with table and column names written out is complete on its own. `table` and `select` save the aliases and conversions when a raw query reads entities.
+
+```ts
+const { sql, all, table, select } = db.raw;
+const p = table(Post, "p");
+const u = table(User, "u");
+
+const query = select({
+  title: p.title,
+  created: p.created,
+  author: sql`upper(${u.name})`
+});
+
+const rows = await query`
+  FROM ${p} JOIN ${u} ON ${p.author} = ${u.id}
+  WHERE ${all(since && sql`${p.created} > ${since}`)}
+`;
+// rows: { title: string, created: Date, author: unknown }[]
+```
+
+- `table(Type, alias?)` - interpolated, `"post" AS "p"`; each stored property is its qualified column, `"p"."title"`, and a relation its key column. The alias defaults to the table name. The reference is frozen and not a statement - it only means something inside a template. A class the connection doesn't use throws.
+- `select({ key: fragment })` - `expression AS "key"` per entry. A `table` column reads back decoded through its field - Dates, booleans, JSON - and types the row; any other fragment arrives as the engine returns it, typed `unknown`.
+- Assign a selection, then use it - as a tag, `` query`FROM ...` `` starts `SELECT <list> FROM ...`; nested, `` sql`SELECT ${output} ...` `` or after `RETURNING`, it types and decodes that statement's rows.
+- On SQLite, `RETURNING` can't name an alias - for a write that returns rows, use `table(Type)` with its default alias. Postgres takes either.
+- `all`, `any`, `list`, a column and a selection are fragments - nest them; only a statement from `sql` or a selection tag is awaited.
 
 ## Sync
 

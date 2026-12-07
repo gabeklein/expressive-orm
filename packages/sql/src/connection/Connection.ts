@@ -3,6 +3,10 @@ import { Builder, Parameter } from '@expressive/orm/driver';
 
 import { codecs } from '../codecs';
 
+declare const FRAGMENT: unique symbol;
+declare const VALUE: unique symbol;
+declare const ROW: unique symbol;
+
 declare namespace Connection {
   type Types = Base.Types;
 
@@ -32,12 +36,17 @@ declare namespace Connection {
     sql: string[];
   }
 
+  /** A piece of raw SQL to nest in a statement - renders in place, its values bound in order. */
+  interface Fragment {
+    readonly [FRAGMENT]: true;
+  }
+
   /**
-   * A fragment of raw SQL from `raw.sql`, run when awaited.
+   * Raw SQL from `raw.sql`, run when awaited.
    *
-   * Awaiting it resolves the rows, undecoded. Nested in another fragment it renders in place, its values bound in order.
+   * Awaiting it resolves the rows - undecoded, except columns a `select` names. Nested in another statement it renders in place.
    */
-  interface Sql<T = any> extends PromiseLike<T[]> {
+  interface Sql<T = any> extends Fragment, PromiseLike<T[]> {
     /** Run it, resolving the rows changed. */
     run(): Promise<number>;
     catch<R = never>(onRejected?: ((reason: any) => R | PromiseLike<R>) | null): Promise<T[] | R>;
@@ -47,35 +56,74 @@ declare namespace Connection {
   }
 
   /** A condition for `all` or `any` - a fragment, or an empty value they skip. */
-  type Condition = Sql | false | null | undefined | "" | 0;
+  type Condition = Fragment | false | null | undefined | "" | 0;
+
+  /** A column of a `table` - renders as `alias.column`. */
+  interface Column<V = unknown> extends Fragment {
+    readonly [VALUE]?: V;
+  }
+
+  /** An entity's table from `raw.table` - interpolated, `table alias`; each stored property its column, a relation its key. */
+  type Ref<T extends Type> = {
+    readonly [K in keyof Type.Columns<T>]-?: Column<Type.Columns<T>[K]>;
+  };
+
+  /** A selection list from `raw.select` - nested, `expression AS "key"` per entry; called as a tag, a statement starting with `SELECT` and it. */
+  interface Selection<R = any> {
+    (strings: TemplateStringsArray, ...values: unknown[]): Sql<R>;
+    readonly [ROW]?: R;
+  }
+
+  /** The row a statement's values select - `any` without a selection. */
+  type RowOf<V extends unknown[]> =
+    [Extract<V[number], Selection>] extends [never] ? any :
+    Extract<V[number], Selection> extends Selection<infer R> ? R : any;
 
   /** Builders for raw SQL on one connection, in its dialect. */
   interface Raw {
     /**
      * Raw SQL as a template - each value binds as one parameter, arrays and objects included.
      *
-     * A nested fragment renders in place. Runs through `prepare` - in the current session and transaction, rows undecoded.
-     * A fragment from another connection throws.
+     * A nested fragment renders in place, a `table` as its name and alias. With a `select` among its values, the row type follows it.
+     * Runs through `prepare` - in the current session and transaction. A fragment from another connection throws.
      */
+    sql<V extends unknown[]>(strings: TemplateStringsArray, ...values: V): Sql<RowOf<V>>;
     sql<T = any>(strings: TemplateStringsArray, ...values: unknown[]): Sql<T>;
     /**
      * Conditions joined with AND, in parentheses - empty values skipped, `TRUE` when none remain.
      *
      * Anything but a fragment or an empty value throws.
      */
-    all(...conditions: Condition[]): Sql;
+    all(...conditions: Condition[]): Fragment;
     /**
      * Conditions joined with OR, in parentheses - empty values skipped, `FALSE` when none remain.
      *
      * Anything but a fragment or an empty value throws.
      */
-    any(...conditions: Condition[]): Sql;
+    any(...conditions: Condition[]): Fragment;
     /**
      * An `IN` operand list, one parameter per value.
      *
      * An empty list renders an empty subquery, so `IN` matches nothing and `NOT IN` everything. Anything but an array throws.
      */
-    list(values: readonly unknown[]): Sql;
+    list(values: readonly unknown[]): Fragment;
+    /**
+     * An entity's table under `alias` - defaulting to its table name.
+     *
+     * Interpolated it renders `table alias`; each stored property is its qualified column, a relation its key column. Throws for a class this connection doesn't use.
+     */
+    table<T extends Type>(type: Type.Class<T>, alias?: string): Ref<T>;
+    /**
+     * A selection list - `expression AS "key"` per entry.
+     *
+     * A `table` column entry reads back decoded through its field; any other fragment as the engine returns it.
+     * Nested in `SELECT` or `RETURNING`, it types the statement's rows. Called as a tag, it starts a `SELECT` statement.
+     *
+     * @example
+     * const query = select({ title: post.title, created: post.created });
+     * const rows = await query`FROM ${post} WHERE ${post.created} > ${since}`;
+     */
+    select<S extends Record<string, Fragment>>(shape: S): Selection<{ -readonly [K in keyof S]: S[K] extends Column<infer V> ? V : unknown }>;
   }
 
   /** What `sync` would do, and what stops it. */
@@ -127,7 +175,7 @@ abstract class Connection extends Base {
   abstract prepare(from: Builder | string): Builder.Statement;
 
   /**
-   * Builders for raw SQL on this connection - `sql`, `all`, `any` and `list`, in its dialect.
+   * Builders for raw SQL on this connection - `sql`, `all`, `any`, `list`, `table` and `select`, in its dialect.
    *
    * The same object each time; its members work destructured.
    *
@@ -249,19 +297,26 @@ abstract class Connection extends Base {
   }
 }
 
-class Statement<T> implements Connection.Sql<T> {
+const REFS = new WeakMap<object, string>();
+const SELECTIONS = new WeakMap<object, Fragment>();
+
+class Fragment {
   constructor(
-    private connection: Connection,
-    private strings: readonly string[],
-    private values: unknown[]
+    protected connection: Connection,
+    protected strings: readonly string[],
+    protected values: unknown[],
+    public column?: Field,
+    public fields?: Map<string, Field>
   ){}
 
-  private render(params: unknown[]): string {
+  protected render(params: unknown[]): string {
     return this.strings.reduce((text, string, i) => {
       const value = this.values[i - 1];
-      const put = value instanceof Statement
-        ? value.nest(this.connection, params)
-        : this.connection["param"](params.push(value) - 1);
+      const nested = fragment(value);
+      const put =
+        nested ? nested.nest(this.connection, params) :
+        REFS.has(value as object) ? REFS.get(value as object)! :
+        this.connection["param"](params.push(value) - 1);
 
       return text + put + string;
     });
@@ -273,6 +328,28 @@ class Statement<T> implements Connection.Sql<T> {
 
     return this.render(params);
   }
+
+  /** The fragment's text, with placeholders. */
+  toString(){
+    return this.render([]);
+  }
+
+  protected decoders(into = new Map<string, Field>()){
+    this.fields?.forEach((field, key) => into.set(key, field));
+
+    for (const value of this.values)
+      fragment(value)?.decoders(into);
+
+    return into;
+  }
+}
+
+function fragment(value: unknown){
+  return value instanceof Fragment ? value : SELECTIONS.get(value as object);
+}
+
+class Statement<T> extends Fragment implements Connection.Sql<T> {
+  declare readonly [FRAGMENT]: true;
 
   private prepare(){
     const params: unknown[] = [];
@@ -292,8 +369,18 @@ class Statement<T> implements Connection.Sql<T> {
     onRejected?: ((reason: any) => B | PromiseLike<B>) | null
   ): Promise<A | B> {
     const { statement, params } = this.prepare();
+    const fields = this.decoders();
+    const decode = (row: Record<string, unknown>) => {
+      for (const [key, field] of fields)
+        if (key in row)
+          row[key] = this.connection._decode(field, row[key]);
 
-    return statement.all(params).then(onFulfilled, onRejected);
+      return row;
+    };
+
+    return statement.all(params)
+      .then(rows => fields.size ? rows.map(decode) : rows)
+      .then(onFulfilled, onRejected);
   }
 
   catch<R = never>(onRejected?: ((reason: any) => R | PromiseLike<R>) | null){
@@ -309,23 +396,27 @@ class Statement<T> implements Connection.Sql<T> {
   }
 }
 
+function quote(name: string){
+  return `"${name.replace(/"/g, '""')}"`;
+}
+
 function builders(connection: Connection): Connection.Raw {
-  const fragment = <T = any>(strings: readonly string[], values: unknown[]) => new Statement<T>(connection, strings, values);
+  const piece = (strings: readonly string[], values: unknown[]) => new Fragment(connection, strings, values) as unknown as Connection.Fragment;
 
   const join = (separator: string, none: string) => (...conditions: Connection.Condition[]) => {
     const kept = conditions.filter(Boolean);
 
     for (const part of kept)
-      if (!(part instanceof Statement))
+      if (!fragment(part))
         throw new TypeError(`all and any take sql fragments - got ${typeof part}.`);
 
     return kept.length
-      ? fragment(["(", ...kept.slice(1).map(() => ` ${separator} `), ")"], kept)
-      : fragment([none], []);
+      ? piece(["(", ...kept.slice(1).map(() => ` ${separator} `), ")"], kept)
+      : piece([none], []);
   };
 
   return {
-    sql: (strings, ...values) => fragment(strings, values),
+    sql: (strings: TemplateStringsArray, ...values: unknown[]) => new Statement(connection, strings, values),
     all: join("AND", "TRUE"),
     any: join("OR", "FALSE"),
     list(values){
@@ -333,10 +424,46 @@ function builders(connection: Connection): Connection.Raw {
         throw new TypeError("list takes an array.");
 
       return values.length
-        ? fragment(["(", ...values.slice(1).map(() => ", "), ")"], values)
-        : fragment(["(SELECT NULL WHERE FALSE)"], []);
+        ? piece(["(", ...values.slice(1).map(() => ", "), ")"], values)
+        : piece(["(SELECT NULL WHERE FALSE)"], []);
+    },
+    table(type: Query.Table, alias = type.table){
+      if (![...connection._types()].includes(type))
+        throw new Error(`${type.name} is not used by this connection.`);
+
+      const ref = Object.create(null);
+      const at = quote(alias);
+
+      for (const [key, field] of type.fields)
+        ref[key] = new Fragment(connection, [`${at}.${quote(field.column)}`], [], field);
+
+      REFS.set(Object.freeze(ref), `${type.schema ? quote(type.schema) + "." : ""}${quote(type.table)} AS ${at}`);
+
+      return ref;
+    },
+    select(shape){
+      const keys = Object.keys(shape);
+      const fields = new Map<string, Field>();
+
+      for (const key of keys) {
+        const nested = fragment(shape[key]);
+
+        if (!nested)
+          throw new TypeError(`select takes sql fragments - got ${typeof shape[key]} for ${key}.`);
+
+        if (nested.column)
+          fields.set(key, nested.column);
+      }
+
+      const list = new Fragment(connection, ["", ...keys.map((key, i) => ` AS ${quote(key)}${i < keys.length - 1 ? ", " : ""}`)], keys.map(key => shape[key]), undefined, fields);
+      const tag = (strings: TemplateStringsArray, ...values: unknown[]) =>
+        new Statement(connection, ["SELECT ", " " + strings[0], ...strings.slice(1)], [list, ...values]);
+
+      SELECTIONS.set(tag, list);
+
+      return tag;
     }
-  };
+  } as Connection.Raw;
 }
 
 function check(field: Field, value: unknown, compare?: boolean){

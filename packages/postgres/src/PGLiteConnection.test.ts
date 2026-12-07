@@ -45,6 +45,38 @@ describe("raw", () => {
   })
 })
 
+describe("raw table and select", () => {
+  it("will select and return decoded rows", async () => {
+    class Author extends Type {
+      name = str();
+    }
+
+    class Article extends Type {
+      title = str();
+      author = one(Author);
+      published = date(orNull);
+    }
+
+    const db = await TestConnection.new([Author, Article]);
+    const { sql, table, select } = db.raw;
+    const ann = await Author.new({ name: "Ann" });
+
+    await Article.new({ title: "One", author: ann, published: new Date("2026-01-02T03:04:05.000Z") });
+
+    const a = table(Article, "a");
+    const w = table(Author, "w");
+    const query = select({ title: a.title, published: a.published, writer: w.name });
+
+    expect(await query`FROM ${a} JOIN ${w} ON ${a.author} = ${w.id} WHERE ${a.title} = ${"One"}`).toEqual([
+      { title: "One", published: new Date("2026-01-02T03:04:05.000Z"), writer: "Ann" }
+    ]);
+
+    const output = select({ title: a.title });
+
+    expect(await sql`UPDATE ${a} SET title = ${"Uno"} WHERE ${a.title} = ${"One"} RETURNING ${output}`).toEqual([{ title: "Uno" }]);
+  })
+})
+
 describe("session", () => {
   it("will hold statements outside a session for a transaction on its own PGlite", async () => {
     class Item extends Type {
