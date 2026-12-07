@@ -5,6 +5,28 @@ import Type, { adopt } from "./Type";
 
 const ONE = new WeakMap<Type.Class, Map<Type.Class, Field | null>>();
 
+// mvc suspends a field only when its instruction has no getter - one() needs one, so it suspends here.
+function assigned(subject: Type, key: string, store: Record<string, unknown>) {
+  if (key in store || subject.get(null))
+    return store[key];
+
+  throw Object.assign(new Promise((resolve, reject) => {
+    const done = subject.set(key as any, () => {
+      release();
+      resolve(store[key]);
+      return null;
+    });
+
+    const release = subject.set(null, () => {
+      done();
+      reject(new Error(`${subject} is destroyed.`));
+    });
+  }), {
+    name: "Suspense",
+    message: `${subject}.${key} is not yet available.`
+  });
+}
+
 class OneToOneField<T extends Type = Type> extends Field {
   declare type: one.DataType;
   declare entity: Type.Class<T>;
@@ -198,24 +220,7 @@ function one<T extends Type, C extends one.Options[]>(from: Type.Class<T>, ...co
             );
           }
 
-          if (key in store || subject.get(null))
-            return store[key];
-
-          throw Object.assign(new Promise((resolve, reject) => {
-            const done = subject.set(key as any, () => {
-              release();
-              resolve(store[key]);
-              return null;
-            });
-
-            const release = subject.set(null, () => {
-              done();
-              reject(new Error(`${subject} is destroyed.`));
-            });
-          }), {
-            name: "Suspense",
-            message: `${subject}.${key} is not yet available.`
-          });
+          return assigned(subject, key, store);
         },
         set(next: unknown) {
           id = undefined;
