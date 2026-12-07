@@ -68,10 +68,10 @@ declare namespace Connection {
    * A relation's column uses the codec of the key it references.
    */
   interface Codec<F extends Field = any> {
-    /** `Field.type` values it can store - binding a class with another throws. */
-    readonly types: readonly string[];
-    /** Datatype as schema renders it, size and options included. */
-    datatype(field: F): string;
+    /** `Field.datatype` values it can store - binding a class with another throws. */
+    readonly datatypes: readonly string[];
+    /** Storage type as schema renders it, size and options included. */
+    storage(field: F): string;
     /** A plain value, already checked by the field, as stored. Not called for `null` or `undefined`. */
     encode(field: F, value: unknown): unknown;
     /** A stored value as plain. Not called for `null` or `undefined`. */
@@ -132,8 +132,8 @@ function resolve(codecs: Codecs, name: string, field: Field): [Connection.Codec,
   const target = field.reference || field;
   const codec = codecs.get(target.helper!);
 
-  if (!codec || !codec.types.includes(target.type))
-    throw new Error(`${name} can't store ${target.helper?.name || "a field of"} type '${target.type}' (${field.parent?.name}.${field.key}).`);
+  if (!codec || !codec.datatypes.includes(target.datatype))
+    throw new Error(`${name} can't store ${target.helper?.name || "a field of"} type '${target.datatype}' (${field.parent?.name}.${field.key}).`);
 
   return [codec, target];
 }
@@ -412,9 +412,9 @@ abstract class Connection extends Model {
     return codec ? codec[0].decode(codec[1], value) : value;
   }
 
-  _datatype(field: Field){
+  _storage(field: Field){
     const codec = this._codec(field);
-    return codec ? codec[0].datatype(codec[1]) : field.type;
+    return codec ? codec[0].storage(codec[1]) : field.datatype;
   }
 
   /**

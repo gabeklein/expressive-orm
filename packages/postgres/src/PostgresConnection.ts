@@ -470,7 +470,7 @@ function connection(field: Field){
 }
 
 function datatype(field: Field){
-  return connection(field)._datatype(field);
+  return connection(field)._storage(field);
 }
 
 function definition(field: Field){

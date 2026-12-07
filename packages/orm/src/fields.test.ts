@@ -36,24 +36,24 @@ describe("str", () => {
   })
 
   it("will throw if longer than length", () => {
-    const field = column(() => str({ type: "varchar", length: 3 }));
+    const field = column(() => str({ datatype: "varchar", length: 3 }));
 
     expect(field.set("abc")).toBe("abc");
     expect(caught(() => field.set("abcd"))).toBe("Value length 4 exceeds maximum of 3.");
   })
 
   it("will declare a portable type", () => {
-    expect(column(() => str()).type).toBe("text");
+    expect(column(() => str()).datatype).toBe("text");
     expect(column(() => str()).helper).toBe(str);
 
-    const field = column(() => str({ type: "varchar", length: 40, collate: "C" }));
+    const field = column(() => str({ datatype: "varchar", length: 40, collate: "C" }));
 
-    expect([field.type, field.length]).toEqual(["varchar", 40]);
+    expect([field.datatype, field.length]).toEqual(["varchar", 40]);
   })
 
   it("will reject datatypes not declared", () => {
     // @ts-expect-error
-    column(() => str({ type: "blob" }));
+    column(() => str({ datatype: "blob" }));
   })
 
   it("will reject options of another column", () => {
@@ -111,7 +111,7 @@ describe("key", () => {
 
   it("will key by a string the insert supplies", async () => {
     class Image extends connect() {
-      id = key({ type: "text", column: "name" });
+      id = key({ datatype: "text", column: "name" });
       size = num();
     }
 
@@ -127,7 +127,7 @@ describe("key", () => {
 
   it("will key by a number without increment", async () => {
     class Version extends connect() {
-      id = key({ type: "numeric", precision: 4, increment: false });
+      id = key({ datatype: "numeric", precision: 4, increment: false });
     }
 
     const { increment, kind } = id(Version);
@@ -139,7 +139,7 @@ describe("key", () => {
 
   it("will generate a uuid v7", async () => {
     class Asset extends connect() {
-      id = key({ type: "uuid" });
+      id = key({ datatype: "uuid" });
       file = str();
     }
 
@@ -154,7 +154,7 @@ describe("key", () => {
 
   it("will keep a uuid supplied", async () => {
     class Asset extends connect() {
-      id = key({ type: "uuid" });
+      id = key({ datatype: "uuid" });
       file = str();
     }
 
@@ -181,14 +181,14 @@ describe("num", () => {
   it("will default to integer", () => {
     const field = column(() => num());
 
-    expect(field.type).toBe("integer");
+    expect(field.datatype).toBe("integer");
     expect(caught(() => field.set(12.5))).toBe("Value 12.5 out of range for integer.");
     expect(caught(() => field.set(2 ** 31))).toBe("Value 2147483648 out of range for integer.");
   })
 
   it("will check integer ranges", () => {
-    const small = column(() => num({ type: "smallint" }));
-    const big = column(() => num({ type: "bigint" }));
+    const small = column(() => num({ datatype: "smallint" }));
+    const big = column(() => num({ datatype: "bigint" }));
 
     expect(small.set(32767)).toBe(32767);
     expect(caught(() => small.set(32768))).toBe("Value 32768 out of range for smallint.");
@@ -197,13 +197,13 @@ describe("num", () => {
   })
 
   it("will accept fractions as real or double", () => {
-    expect(column(() => num({ type: "real" })).set(1.5)).toBe(1.5);
-    expect(column(() => num({ type: "double" })).set(1.5)).toBe(1.5);
+    expect(column(() => num({ datatype: "real" })).set(1.5)).toBe(1.5);
+    expect(column(() => num({ datatype: "double" })).set(1.5)).toBe(1.5);
   })
 
   it("will check decimal precision and scale", () => {
-    const field = column(() => num({ type: "decimal", precision: 5, scale: 2 }));
-    const whole = column(() => num({ type: "numeric", precision: 3 } as const));
+    const field = column(() => num({ datatype: "decimal", precision: 5, scale: 2 }));
+    const whole = column(() => num({ datatype: "numeric", precision: 3 } as const));
 
     expect(field.set(123.45)).toBe(123.45);
     expect(caught(() => field.set(12345.6))).toBe("Value 12345.6 exceeds precision of 5.");
@@ -218,7 +218,7 @@ describe("bool", () => {
 
     expect(field.set(true)).toBe(true);
     expect(field.set(false)).toBe(false);
-    expect(field.type).toBe("boolean");
+    expect(field.datatype).toBe("boolean");
   })
 
   it("will reject storage options", () => {
@@ -266,7 +266,7 @@ describe("date", () => {
   })
 
   it("will write a calendar day as its local date", () => {
-    const field = column(() => date({ type: "date" }));
+    const field = column(() => date({ datatype: "date" }));
     const day = new Date(2026, 0, 2);
 
     expect(field.set("2026-01-02")).toBe("2026-01-02");
@@ -276,7 +276,7 @@ describe("date", () => {
   })
 
   it("will read a calendar day as local midnight", () => {
-    const field = column(() => date({ type: "date" }));
+    const field = column(() => date({ datatype: "date" }));
     const day = new Date(2026, 0, 2);
 
     expect(field.get("2026-01-02")).toEqual(day);
@@ -286,7 +286,7 @@ describe("date", () => {
 
   it("will keep a calendar day through memory", async () => {
     class Event extends connect() {
-      day = date({ type: "date" });
+      day = date({ datatype: "date" });
     }
 
     const day = new Date(2026, 0, 2);
@@ -302,16 +302,16 @@ describe("date", () => {
   })
 
   it("will default to timestamp", () => {
-    expect(column(() => date()).type).toBe("timestamp");
-    expect(column(() => date({ type: "time", timezone: true })).type).toBe("time");
+    expect(column(() => date()).datatype).toBe("timestamp");
+    expect(column(() => date({ datatype: "time", timezone: true })).datatype).toBe("time");
   })
 
   it("will type options by datatype", () => {
     column(() => date({ timezone: true }));
-    column(() => date({ type: "timestamp", timezone: true }));
+    column(() => date({ datatype: "timestamp", timezone: true }));
 
     // @ts-expect-error
-    column(() => date({ type: "date", timezone: true }));
+    column(() => date({ datatype: "date", timezone: true }));
   })
 })
 
@@ -342,34 +342,34 @@ describe("json", () => {
 
     expect(field.constructor).toBe(Field);
     expect(field.kind).toBe(Object);
-    expect([field.type, field.helper]).toEqual(["json", json]);
+    expect([field.datatype, field.helper]).toEqual(["json", json]);
   })
 })
 
 describe("and", () => {
   it("will preset options", () => {
-    const email = str.and({ type: "varchar", length: 255 }, unique);
+    const email = str.and({ datatype: "varchar", length: 255 }, unique);
     const field = column(() => email(index));
 
-    expect([field.type, field.length, field.unique, field.index]).toEqual(["varchar", 255, true, true]);
+    expect([field.datatype, field.length, field.unique, field.index]).toEqual(["varchar", 255, true, true]);
     expect(field.helper).toBe(str);
     expect(email.base).toBe(str);
   })
 
   it("will let options given override presets", () => {
-    const short = str.and({ type: "varchar", length: 8 });
+    const short = str.and({ datatype: "varchar", length: 8 });
 
     expect(column(() => short({ length: 16 })).length).toBe(16);
   })
 
   it("will chain presets", () => {
-    const money = num.and({ type: "decimal", precision: 10, scale: 2 });
+    const money = num.and({ datatype: "decimal", precision: 10, scale: 2 });
     const owed = money.and(null);
     const field = column(() => owed({ column: "owed_amount" }));
 
     const { precision, scale } = field as Field & { precision?: number, scale?: number };
 
-    expect([field.type, precision, scale, field.nullable, field.column]).toEqual(["decimal", 10, 2, true, "owed_amount"]);
+    expect([field.datatype, precision, scale, field.nullable, field.column]).toEqual(["decimal", 10, 2, true, "owed_amount"]);
     expect(owed.base).toBe(num);
   })
 
@@ -377,12 +377,12 @@ describe("and", () => {
     class User extends connect() {}
 
     const flag = bool.and({ fallback: false });
-    const day = date.and({ type: "date" });
+    const day = date.and({ datatype: "date" });
     const blob = json.and({ column: "data" });
     const owner = one.and(null, { onDelete: "CASCADE" });
 
     expect(column(() => flag()).fallback).toBe(false);
-    expect(column(() => day()).type).toBe("date");
+    expect(column(() => day()).datatype).toBe("date");
     expect(column(() => blob()).column).toBe("data");
 
     const field = column(() => owner(User)) as Field & { onDelete?: string };

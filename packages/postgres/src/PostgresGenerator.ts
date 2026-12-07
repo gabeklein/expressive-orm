@@ -6,7 +6,7 @@ export function now(field?: Field){
   const utc = "(now() AT TIME ZONE 'UTC')";
   const { timezone } = (field || {}) as { timezone?: boolean };
 
-  switch (field?.type) {
+  switch (field?.datatype) {
     case "date":
       return `${utc}::date`;
     case "time":
@@ -24,7 +24,7 @@ export class PostgresGenerator extends Generator {
   protected jsonTable(table: DataTable){
     const param = this.param(table);
     const types = Array.from(table.used, field => {
-      return `"${field.column}" ${field.datatype}`;
+      return `"${field.column}" ${field.storage}`;
     });
 
     table.toParam = () => table.output;
@@ -49,7 +49,7 @@ export class PostgresGenerator extends Generator {
     if(main instanceof DataTable){
       const param = this.param(main);
       const types = Array.from(main.used, field => {
-        return `"${field.column}" ${field.datatype}`;
+        return `"${field.column}" ${field.storage}`;
       });
 
       main.toParam = () => main.output;

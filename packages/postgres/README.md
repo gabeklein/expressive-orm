@@ -37,7 +37,7 @@ import { Type, date } from '@expressive/postgres';
 
 class Job extends Type {
   due = date({ timezone: true });
-  at = date({ type: "time", timezone: true });
+  at = date({ datatype: "time", timezone: true });
 }
 ```
 

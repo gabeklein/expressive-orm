@@ -452,7 +452,7 @@ describe("persistence", () => {
   
   it('will ignore type mismatch if synonomous', async () => {
     class Item extends Type {
-      name = str({ type: "varchar" });
+      name = str({ datatype: "varchar" });
     }
 
     const pg = new PGlite();
@@ -464,12 +464,12 @@ describe("persistence", () => {
 
   it('will reopen parameterized types', async () => {
     const define = () => class Item extends Type {
-      code = str({ type: "char", length: 3 });
-      name = str({ type: "varchar", length: 255 });
-      price = num({ type: "numeric", precision: 10, scale: 2 });
-      seq = num({ type: "bigint" });
-      ratio = num({ type: "real" });
-      score = num({ type: "double" });
+      code = str({ datatype: "char", length: 3 });
+      name = str({ datatype: "varchar", length: 255 });
+      price = num({ datatype: "numeric", precision: 10, scale: 2 });
+      seq = num({ datatype: "bigint" });
+      ratio = num({ datatype: "real" });
+      score = num({ datatype: "double" });
       at = date({ precision: 3 });
     }
 
@@ -981,7 +981,7 @@ describe("types", () => {
 
   it("will insert and retrieve a time with timezone", async () => {
     class Test extends Type {
-      at = date({ type: "time", timezone: true });
+      at = date({ datatype: "time", timezone: true });
     }
 
     await TestConnection.new([Test]);
@@ -2232,7 +2232,7 @@ describe("null", () => {
 describe("recency", () => {
   it("will take the newest by a created column", async () => {
     class Note extends Type {
-      id = key({ type: "uuid" });
+      id = key({ datatype: "uuid" });
       text = str();
       made = date.created();
     }
@@ -2254,7 +2254,7 @@ describe("recency", () => {
 
   it("will read a filter in batches, newest first", async () => {
     class Item extends Type {
-      id = key({ type: "text" });
+      id = key({ datatype: "text" });
       group = num();
       made = date.created();
     }

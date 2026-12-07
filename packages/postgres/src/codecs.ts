@@ -6,30 +6,30 @@ type Time = Field & { precision?: number, timezone?: boolean };
 const base = sql.get(date)!;
 
 const time: Connection.Codec<Time> = {
-  types: ["timestamp", "date", "time"],
-  datatype({ type, precision, timezone }){
-    let datatype: string = type;
+  datatypes: ["timestamp", "date", "time"],
+  storage({ datatype, precision, timezone }){
+    let storage: string = datatype;
 
-    if (timezone && type !== "date")
-      datatype += "tz";
+    if (timezone && datatype !== "date")
+      storage += "tz";
 
-    if (precision !== undefined && type !== "date")
-      datatype += ` (${precision})`;
+    if (precision !== undefined && datatype !== "date")
+      storage += ` (${precision})`;
 
-    return datatype;
+    return storage;
   },
   encode(field, value){
     const out = base.encode(field, value) as string;
 
-    return field.type === "timestamp" && !field.timezone ? out.slice(0, 23).replace("T", " ") : out;
+    return field.datatype === "timestamp" && !field.timezone ? out.slice(0, 23).replace("T", " ") : out;
   },
   decode(field, value){
-    const { type, timezone } = field;
+    const { datatype, timezone } = field;
 
-    if (type === "time" && timezone && typeof value == "string")
+    if (datatype === "time" && timezone && typeof value == "string")
       return new Date(`1970-01-01T${value.replace(/([+-]\d\d)$/, "$1:00")}`);
 
-    if (type === "timestamp" && !timezone)
+    if (datatype === "timestamp" && !timezone)
       if (value instanceof Date)
         return new Date(value.getTime() - value.getTimezoneOffset() * 60000);
       else if (typeof value == "string")
