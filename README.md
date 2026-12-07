@@ -552,7 +552,7 @@ console.log(String(admins));
 
 `String(query)` is the SQL the connection runs; without a connection, or on `Memory`, it lists the query's intent. A second callback argument holds math (`add`, `sub`, `mul`, `div`, `mod`, `neg`, `pos`) and `bit` operators; a template string, from `where` or that helper, embeds raw SQL. `Memory` runs everything but raw SQL.
 
-A statement `Query` can't express runs as raw SQL through the connection's `raw` builders - in the current session and transaction, like any other. Each value binds as a parameter in the dialect's placeholders, and rows come back undecoded; `.run()` resolves the rows changed instead. `all` and `any` join optional conditions, and `list` renders an `IN` list.
+A statement `Query` can't express runs as raw SQL through the connection's `raw` builders - in the current session and transaction, like any other. Each value binds as a parameter in the dialect's placeholders, and rows come back undecoded; `.run()` resolves the rows changed instead. `all` and `any` join optional conditions, and `list` renders an `IN` list. Optionally, `table` references an entity's table and columns, and `select` names the output - its columns read back decoded and typed.
 
 ```ts
 const { sql, all, list } = db.raw;
