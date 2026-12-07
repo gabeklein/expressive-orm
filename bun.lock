@@ -16,34 +16,34 @@
     },
     "packages/orm": {
       "name": "@expressive/orm",
-      "version": "0.25.1",
+      "version": "0.26.0",
       "devDependencies": {
-        "@expressive/mvc": "^0.99.0",
+        "@expressive/mvc": "^0.100.0",
         "fake-indexeddb": "^6.2.7",
         "tsdown": "^0.20.1",
       },
       "peerDependencies": {
-        "@expressive/mvc": "^0.99.0",
+        "@expressive/mvc": "^0.100.0",
       },
     },
     "packages/postgres": {
       "name": "@expressive/postgres",
-      "version": "0.13.0",
+      "version": "0.14.0",
       "dependencies": {
-        "@expressive/orm": "^0.25.0",
-        "@expressive/sql": "^0.15.0",
+        "@expressive/orm": "^0.26.0",
+        "@expressive/sql": "^0.16.0",
         "sql-formatter": "^10.7.2",
       },
       "devDependencies": {
         "@electric-sql/pglite": "^0.2.16",
-        "@expressive/mvc": "^0.99.0",
+        "@expressive/mvc": "^0.100.0",
         "@types/pg": "^8.11.11",
         "pg": "^8.14.0",
         "tsdown": "^0.20.1",
       },
       "peerDependencies": {
         "@electric-sql/pglite": ">=0.2.16",
-        "@expressive/mvc": "^0.99.0",
+        "@expressive/mvc": "^0.100.0",
         "pg": "^8.0.0",
       },
       "optionalPeers": [
@@ -53,21 +53,21 @@
     },
     "packages/sql": {
       "name": "@expressive/sql",
-      "version": "0.15.1",
+      "version": "0.16.0",
       "bin": {
         "expressive": "./dist/bin.js",
       },
       "dependencies": {
         "@expressive/cli": "^0.3.0",
-        "@expressive/orm": "^0.25.1",
+        "@expressive/orm": "^0.26.0",
         "sql-formatter": "^10.7.2",
       },
       "devDependencies": {
-        "@expressive/mvc": "^0.99.0",
+        "@expressive/mvc": "^0.100.0",
         "tsdown": "^0.20.1",
       },
       "peerDependencies": {
-        "@expressive/mvc": "^0.99.0",
+        "@expressive/mvc": "^0.100.0",
         "better-sqlite3": ">=11.0.0",
         "sqlite3": ">=5.0.0",
       },
@@ -158,7 +158,7 @@
 
     "@expressive/cli": ["@expressive/cli@0.3.0", "", { "peerDependencies": { "@expressive/mvc": "^0.97.1" }, "optionalPeers": ["@expressive/mvc"] }, "sha512-50Q6UkW5+BAC5xs7pLNPk5VnXrX9xbF1p+iQ/olNI4UGpZx3HvotLzU5nUgH5EmvpAYgzDzo5sn0QEM4/GL6lQ=="],
 
-    "@expressive/mvc": ["@expressive/mvc@0.99.0", "", {}, "sha512-mYWB/letQD/ImpUa9zsAR9I0VH1mvAi5umYvCo60XX/EukpryV+8CbT6ByasH/zkv8rmbWSVwUXnvAjQj359lw=="],
+    "@expressive/mvc": ["@expressive/mvc@0.100.0", "", {}, "sha512-shmhVHsQ1Pbxwa9dIoQa8nhAkW+JNXt1Zc0ZV7nSXKrjL3kEYNNwEt5dE+6cOYoGEnCRC+5e52rUkL8GSWiCzQ=="],
 
     "@expressive/orm": ["@expressive/orm@workspace:packages/orm"],
 
