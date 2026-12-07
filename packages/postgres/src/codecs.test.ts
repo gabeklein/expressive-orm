@@ -331,6 +331,6 @@ describe("portability", () => {
     // @ts-expect-error
     column(() => bool({ datatype: "varchar", either: ["YES", "NO"] }));
     // @ts-expect-error
-    column(() => num({ type: "serial" }));
+    column(() => num({ datatype: "serial" }));
   });
 });
