@@ -526,7 +526,7 @@ describe("identity map", () => {
     const user = await User.new({ name: "Gabe" });
     const destroyed = vi.fn();
 
-    user.get(null, destroyed);
+    user.set(null, destroyed);
     db.set(null);
 
     expect(destroyed).toHaveBeenCalled();
@@ -1125,7 +1125,7 @@ describe("session", () => {
     const user = await db.session(() => User.get(id));
     const destroyed = vi.fn();
 
-    user.get(null, destroyed);
+    user.set(null, destroyed);
     await db.close();
 
     expect(destroyed).not.toHaveBeenCalled();

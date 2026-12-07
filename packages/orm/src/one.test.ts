@@ -468,6 +468,19 @@ describe("lazy", () => {
 
     expect(post.user).toBe(user);
   })
+
+  it("will reject pending read if destroyed", async () => {
+    await ready;
+    const user = await Table.connection.insert("user", { name: "Ann" }, true);
+    const row = await Table.connection.insert("post", { title: "Gone", user_id: user!.id }, true);
+    const post = await Post.get(row!.id as number);
+    const pending = caught(() => post.user);
+
+    post.set(null);
+
+    await expect(pending).rejects.toThrow(`${post} is destroyed.`);
+    expect(post.user).toBeUndefined();
+  })
 })
 
 describe("references", () => {

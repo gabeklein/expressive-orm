@@ -1,7 +1,7 @@
 import { Context, Model } from '@expressive/mvc';
 
 import { ambient, Connection, forget, LISTED, NAMED, VIEW } from './Connection';
-import { FIELDS, Key, num, PEEK, placeholder, RECENT, write } from './fields';
+import { FIELDS, Key, num, PEEK, peek, placeholder, RECENT, write } from './fields';
 import { columns, Field, Fixes, fixes, match, Omits, Optional, present, row, underscore, updates } from './Field';
 import { Query } from './query/Query';
 import type { Moment } from './query/Value';
@@ -216,7 +216,7 @@ function track(entity: Type, values: Record<string, unknown>) {
 
 function settle(entity: Type, values: Record<string, unknown>) {
   const changed = Object.fromEntries(Object.entries(values).filter(([key, next]) => (
-    !(next instanceof Date && +next === +entity.get(key as any, false))
+    !(next instanceof Date && +next === +(peek(entity, key) as Date))
   )));
 
   return write(() => (Model.prototype.set as Function).call(entity, changed) as Model.Updated<Type>);
@@ -264,7 +264,7 @@ function register(type: typeof Type){
 
   if (!map) {
     if (!types.size && types === connection._loaded && connection.subscribe && !connection.get(null))
-      connection.get(null, connection.subscribe(change => receive(connection, change)));
+      connection.set(null, connection.subscribe(change => receive(connection, change)));
 
     types.set(type, map = new Identity());
   }
@@ -462,7 +462,6 @@ abstract class Type extends Model {
   set(key: Model.Event<this>): Model.Updated<this>;
   set(status: null): void;
   set<K extends Model.Event<this>>(event: K | null, callback: Model.OnEvent<this>): () => boolean;
-  set<K extends Model.Event<this>>(key: K, config: Model.Define<this, K>): Model.Updated<this>;
   set(arg1?: unknown, arg2?: unknown): unknown {
     if (!arg1 || typeof arg1 != "object")
       return (super.set as Function)(arg1, arg2);
