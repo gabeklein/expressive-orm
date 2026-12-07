@@ -38,7 +38,9 @@ function peek(entity: Type, key: string): unknown {
   try {
     return (entity.is as any)[key];
   }
-  catch {}
+  catch (error) {
+    Promise.resolve(error).then(undefined, () => {});
+  }
 }
 
 let PLACEHOLDER: Type | boolean = false;

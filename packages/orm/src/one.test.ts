@@ -192,6 +192,23 @@ describe("insert", () => {
     await user;
   })
 
+  it("will not leak a rejection checking an unsaved relation", async () => {
+    const unhandled = vi.fn();
+    const insert = vi.spyOn(Table.connection, "insert").mockReturnValueOnce(new Promise(() => {}));
+    const user = User.new({ name: "Ben" });
+
+    process.on("unhandledRejection", unhandled);
+
+    await expect(Post.insert({ title: "Hello World", user })).rejects.toThrow("Cannot assign unsaved User to user_id");
+
+    user.set(null);
+    await new Promise(res => setTimeout(res));
+    process.off("unhandledRejection", unhandled);
+    insert.mockRestore();
+
+    expect(unhandled).not.toHaveBeenCalled();
+  })
+
   it("will create relation by insert object", async () => {
     const post = await Post.insert({ title: "Hello World", user: { name: "Jane Doe" } });
     const jane = await User.one({ name: "Jane Doe" });
