@@ -85,6 +85,26 @@ function hosted(db: Binding): Engine {
 - Refusing transactions - `transaction()` rejects; `db.transaction(fn)` then rejects with that error before `fn` runs. Omitting `transaction` instead means `BEGIN`/`COMMIT` through `exec`, right only for a host on one connection.
 - Per request - `db.session(() => handle(request), hosted(env.DB))` runs the request on that engine with its own identity map (`expressive-orm/SKILL.md#sessions`), so `get` never serves a row another process changed. A session takes any `Engine`, used as given and left open. Where SQLite can't load, build the connection with no source (`SQLiteConnection.new(types)`) and never await it or run anything outside a session - a statement outside one rejects with `SQLiteConnection has no source, and no SQLite loads in this runtime`. `session` rejects a non-engine (say `env` for `env.DB`) before `fn` runs. `sync`, or awaiting the connection, inside a session on an engine other than the connection's own rejects - sync from a deploy step.
 
+### Raw SQL
+
+`db.raw` runs a statement `Query` can't express, like a report over window functions. Each interpolated value binds as a parameter in the dialect's placeholders - `?` on SQLite, `$1` on Postgres - so the same template runs on either, and a value never splices into the text. It runs where the connection's own statements run: inside `db.session(fn, engine)` on that engine, inside `db.transaction(fn)` in that transaction.
+
+```ts
+const since = new Date(Date.now() - 86400000);
+const posts = await db.raw<{ author: string, posts: number }>`
+  SELECT author, count(*) AS posts FROM post WHERE created > ${since} GROUP BY author
+`;
+
+const drafts = (only: boolean) => only ? db.raw`AND draft = ${true}` : db.raw``;
+const changed = await db.raw`DELETE FROM post WHERE created < ${since} ${drafts(true)}`.run();
+```
+
+- Awaiting resolves the rows as the engine returns them - column names as written, values undecoded. `.run()` resolves the rows changed instead; on SQLite a write returns no rows unless it has `RETURNING`.
+- A nested `raw` renders in place, its values bound in order - build optional clauses from fragments, with `` db.raw`` `` for none.
+- On SQLite, a Date binds in the connection's `timestamps` storage, a boolean as 0 or 1, any other object as JSON text.
+- A failure rejects with `Error running SQL: <message>` and the statement; `String(statement)` is the statement, formatted.
+- `db.prepare(text)` takes rendered SQL in the dialect's own placeholders, as `raw` does underneath - `.all(params)` and `.run(params)`.
+
 ## Sync
 
 Awaiting a connection runs `sync`:
@@ -146,7 +166,7 @@ class Product extends Type {
 
 ## SQL drivers
 
-`Connection` from `@expressive/sql` implements orm's floor over `Query`. A dialect extends it and supplies `schema`, `prepare(builder)` (rendering with a `Generator` subclass), `sync(fix?, force?)` and `plan(force?)`; a protected `transact(fn)` enables `transaction(fn)`.
+`Connection` from `@expressive/sql` implements orm's floor over `Query`. A dialect extends it and supplies `schema`, `prepare(from)` (a builder rendered with a `Generator` subclass, or raw SQL text as given), `sync(fix?, force?)` and `plan(force?)`; a protected `transact(fn)` enables `transaction(fn)`, and a protected `param(index)` - `?` unless overridden - gives `raw` its placeholders.
 
 `Generator` renders a `Query` builder as SQL; `String(generator)` is the statement. A dialect overrides its protected hooks - `literal`, `insertWith`, `table`, `now` and `param` among them, each documented on `Generator`.
 
