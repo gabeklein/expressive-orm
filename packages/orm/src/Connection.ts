@@ -228,7 +228,7 @@ abstract class Connection extends Model {
       latest = this;
     });
 
-    this.get(null, () => {
+    this.set(null, () => {
       forget(this);
 
       for (const type of this.using)
