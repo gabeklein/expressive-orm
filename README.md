@@ -552,6 +552,13 @@ console.log(String(admins));
 
 `String(query)` is the SQL the connection runs; without a connection, or on `Memory`, it lists the query's intent. A second callback argument holds math (`add`, `sub`, `mul`, `div`, `mod`, `neg`, `pos`) and `bit` operators; a template string, from `where` or that helper, embeds raw SQL. `Memory` runs everything but raw SQL.
 
+A statement `Query` can't express runs as raw SQL through the connection's `sql` template - in the current session and transaction, like any other. Each value binds as a parameter in the dialect's placeholders, a nested `raw` renders in place, and rows come back undecoded. `.run()` resolves the rows changed instead.
+
+```ts
+const { sql } = db;
+const posts = await sql`SELECT author, count(*) AS posts FROM post WHERE created > ${since} GROUP BY author`;
+```
+
 ## Transactions
 
 ```ts
