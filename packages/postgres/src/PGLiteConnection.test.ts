@@ -27,6 +27,23 @@ class TestConnection extends PGLiteConnection {
   }
 }
 
+describe("raw", () => {
+  it("will bind values as numbered parameters", async () => {
+    class Post extends Type {
+      author = str();
+    }
+
+    const db = await TestConnection.new([Post]);
+
+    expect(await db.raw`INSERT INTO post (author) VALUES (${"ann"}), (${"bob"})`.run()).toBe(2);
+
+    const query = db.raw`SELECT author FROM post WHERE author <> ${"zed"} ${db.raw`AND author = ${"bob"}`}`;
+
+    expect(await query).toEqual([{ author: "bob" }]);
+    expect(String(query)).toContain("author <> $1\n  AND author = $2");
+  })
+})
+
 describe("session", () => {
   it("will hold statements outside a session for a transaction on its own PGlite", async () => {
     class Item extends Type {

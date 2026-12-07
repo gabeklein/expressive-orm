@@ -32,6 +32,20 @@ declare namespace Connection {
     sql: string[];
   }
 
+  /**
+   * Raw SQL from `raw`, run when awaited.
+   *
+   * Awaiting it resolves the rows, undecoded. Nested in another `raw` it renders in place, its values bound in order.
+   */
+  interface Raw<T = any> extends PromiseLike<T[]> {
+    /** Run it, resolving the rows changed. */
+    run(): Promise<number>;
+    catch<R = never>(onRejected?: ((reason: any) => R | PromiseLike<R>) | null): Promise<T[] | R>;
+    finally(onFinally?: (() => void) | null): Promise<T[]>;
+    /** The statement as the connection runs it. */
+    toString(): string;
+  }
+
   /** What `sync` would do, and what stops it. */
   interface Plan {
     steps: Step[];
@@ -72,8 +86,30 @@ abstract class Connection extends Base {
   /** List what `sync` would change, and what it could not, without applying anything. */
   abstract plan(force?: boolean): Promise<Connection.Plan>;
 
-  /** Compile a `Query` builder to a statement in this dialect. */
-  abstract prepare(builder: Builder): Builder.Statement;
+  /**
+   * Compile a `Query` builder, or take raw SQL, as a statement in this dialect.
+   *
+   * The statement runs in the current session and transaction, like the connection's own.
+   * Raw SQL takes the dialect's positional parameters, and its rows come back undecoded.
+   */
+  abstract prepare(from: Builder | string): Builder.Statement;
+
+  /**
+   * Raw SQL as a template - each value binds as a parameter, in this dialect's placeholders.
+   *
+   * A nested `raw` renders in place. Runs through `prepare` - in the current session and transaction, rows undecoded.
+   *
+   * @example
+   * const rows = await db.raw`SELECT author, count(*) AS posts FROM post WHERE created > ${since} GROUP BY author`;
+   */
+  raw<T = any>(strings: TemplateStringsArray, ...values: unknown[]): Connection.Raw<T> {
+    return new Raw<T>(this, strings, values);
+  }
+
+  /** A raw parameter's placeholder, by its index from 0. */
+  protected param(_index: number){
+    return "?";
+  }
 
   async select(table: string, constraints: Type.Constraint[], limit?: number, offset?: number){
     const { builder, target, bind, run } = statement(this, table);
@@ -177,6 +213,59 @@ abstract class Connection extends Base {
     });
 
     return row;
+  }
+}
+
+class Raw<T> implements Connection.Raw<T> {
+  constructor(
+    private connection: Connection,
+    private strings: readonly string[],
+    private values: unknown[]
+  ){}
+
+  private render(params: unknown[]): string {
+    return this.strings.reduce((text, string, i) => {
+      const value = this.values[i - 1];
+      const put = value instanceof Raw
+        ? value.render(params)
+        : this.connection["param"](params.push(value) - 1);
+
+      return text + put + string;
+    });
+  }
+
+  private prepare(){
+    const params: unknown[] = [];
+    const statement = this.connection.prepare(this.render(params));
+
+    return { statement, params };
+  }
+
+  run(){
+    const { statement, params } = this.prepare();
+
+    return statement.run(params);
+  }
+
+  then<A = T[], B = never>(
+    onFulfilled?: ((rows: T[]) => A | PromiseLike<A>) | null,
+    onRejected?: ((reason: any) => B | PromiseLike<B>) | null
+  ): Promise<A | B> {
+    const { statement, params } = this.prepare();
+
+    return statement.all(params).then(onFulfilled, onRejected);
+  }
+
+  catch<R = never>(onRejected?: ((reason: any) => R | PromiseLike<R>) | null){
+    return this.then(undefined, onRejected);
+  }
+
+  finally(onFinally?: (() => void) | null){
+    return Promise.resolve(this).finally(onFinally);
+  }
+
+  toString(){
+    return String(this.prepare().statement);
   }
 }
 
