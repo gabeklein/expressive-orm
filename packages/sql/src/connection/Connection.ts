@@ -33,11 +33,11 @@ declare namespace Connection {
   }
 
   /**
-   * Raw SQL from `raw`, run when awaited.
+   * Raw SQL from `sql`, run when awaited.
    *
-   * Awaiting it resolves the rows, undecoded. Nested in another `raw` it renders in place, its values bound in order.
+   * Awaiting it resolves the rows, undecoded. Nested in another `sql` it renders in place, its values bound in order.
    */
-  interface Raw<T = any> extends PromiseLike<T[]> {
+  interface Sql<T = any> extends PromiseLike<T[]> {
     /** Run it, resolving the rows changed. */
     run(): Promise<number>;
     catch<R = never>(onRejected?: ((reason: any) => R | PromiseLike<R>) | null): Promise<T[] | R>;
@@ -97,16 +97,16 @@ abstract class Connection extends Base {
   /**
    * Raw SQL as a template - each value binds as a parameter, in this dialect's placeholders.
    *
-   * A nested `raw` renders in place. Runs through `prepare` - in the current session and transaction, rows undecoded.
+   * A nested `sql` renders in place. Runs through `prepare` - in the current session and transaction, rows undecoded.
    *
    * @example
-   * const rows = await db.raw`SELECT author, count(*) AS posts FROM post WHERE created > ${since} GROUP BY author`;
+   * const rows = await db.sql`SELECT author, count(*) AS posts FROM post WHERE created > ${since} GROUP BY author`;
    */
-  raw<T = any>(strings: TemplateStringsArray, ...values: unknown[]): Connection.Raw<T> {
-    return new Raw<T>(this, strings, values);
+  sql<T = any>(strings: TemplateStringsArray, ...values: unknown[]): Connection.Sql<T> {
+    return new Statement<T>(this, strings, values);
   }
 
-  /** A raw parameter's placeholder, by its index from 0. */
+  /** A placeholder for `sql`, by its index from 0. */
   protected param(_index: number){
     return "?";
   }
@@ -216,7 +216,7 @@ abstract class Connection extends Base {
   }
 }
 
-class Raw<T> implements Connection.Raw<T> {
+class Statement<T> implements Connection.Sql<T> {
   constructor(
     private connection: Connection,
     private strings: readonly string[],
@@ -226,7 +226,7 @@ class Raw<T> implements Connection.Raw<T> {
   private render(params: unknown[]): string {
     return this.strings.reduce((text, string, i) => {
       const value = this.values[i - 1];
-      const put = value instanceof Raw
+      const put = value instanceof Statement
         ? value.render(params)
         : this.connection["param"](params.push(value) - 1);
 

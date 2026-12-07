@@ -2699,7 +2699,7 @@ describe("engine", () => {
   })
 })
 
-describe("raw", () => {
+describe("sql", () => {
   class Post extends Type {
     author = str();
     draft = bool();
@@ -2708,34 +2708,40 @@ describe("raw", () => {
   it("will bind values and nest fragments", async () => {
     const db = await TestConnection.new([Post]);
 
-    expect(await db.raw`INSERT INTO post (author, draft) VALUES (${"ann"}, ${true}), (${"bob"}, ${false})`.run()).toBe(2);
+    expect(await db.sql`INSERT INTO post (author, draft) VALUES (${"ann"}, ${true}), (${"bob"}, ${false})`.run()).toBe(2);
 
-    const drafts = (draft: boolean) => db.raw`AND draft = ${draft}`;
-    const query = db.raw<{ author: string }>`SELECT author FROM post WHERE author <> ${"zed"} ${drafts(true)}`;
+    const drafts = (draft: boolean) => db.sql`AND draft = ${draft}`;
+    const query = db.sql<{ author: string }>`SELECT author FROM post WHERE author <> ${"zed"} ${drafts(true)}`;
 
     expect(await query).toEqual([{ author: "ann" }]);
     expect(String(query)).toBe("SELECT\n  author\nFROM\n  post\nWHERE\n  author <> ?\n  AND draft = ?");
-    expect(await db.raw`SELECT ${1} AS n`).toEqual([{ n: 1 }]);
+    expect(await db.sql`SELECT ${1} AS n`).toEqual([{ n: 1 }]);
+  })
+
+  it("will run destructured", async () => {
+    const { sql } = await TestConnection.new([Post]);
+
+    expect(await sql`SELECT ${1} AS n ${sql`, ${2} AS m`}`).toEqual([{ n: 1, m: 2 }]);
   })
 
   it("will run in the current transaction", async () => {
     const db = await TestConnection.new([Post]);
 
     await expect(db.transaction(async () => {
-      await db.raw`INSERT INTO post (author, draft) VALUES (${"ann"}, ${false})`.run();
-      expect(await db.raw`SELECT count(*) AS n FROM post`).toEqual([{ n: 1 }]);
+      await db.sql`INSERT INTO post (author, draft) VALUES (${"ann"}, ${false})`.run();
+      expect(await db.sql`SELECT count(*) AS n FROM post`).toEqual([{ n: 1 }]);
       throw new Error("undo");
     })).rejects.toThrow("undo");
 
-    expect(await db.raw`SELECT count(*) AS n FROM post`).toEqual([{ n: 0 }]);
+    expect(await db.sql`SELECT count(*) AS n FROM post`).toEqual([{ n: 0 }]);
   })
 
   it("will reject as a promise", async () => {
     const db = await TestConnection.new([Post]);
     const done = vi.fn();
 
-    expect(await db.raw`SELECT * FROM missing`.catch(error => error.message)).toMatch(/^Error running SQL: no such table: missing/);
-    await expect(db.raw`SELECT * FROM missing`.finally(done)).rejects.toThrow("no such table");
+    expect(await db.sql`SELECT * FROM missing`.catch(error => error.message)).toMatch(/^Error running SQL: no such table: missing/);
+    await expect(db.sql`SELECT * FROM missing`.finally(done)).rejects.toThrow("no such table");
     expect(done).toHaveBeenCalledOnce();
   })
 })
