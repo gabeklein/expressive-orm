@@ -2,4 +2,4 @@
 '@expressive/sql': minor
 ---
 
-`db.raw` gains optional entity helpers. `table(Type, alias)` renders an entity's table, and its properties render qualified columns. `select({ ... })` renders a selection list whose table columns read back decoded through their fields and type the rows. A selection nests in `SELECT` or `RETURNING`, or starts a statement as a tag: `` query`FROM ...` ``. `all`, `any` and `list` now return plain fragments to nest, rather than statements.
+`db.raw` splits running from building. `run` resolves the rows a statement changed - `db.raw` called as a tag is `run` too - and `get<T>` resolves its rows. `sql` now builds a fragment that doesn't run, and `sql<T>` types it. Optional entity helpers: `table(Type, alias?)` renders an entity's table, its properties qualified columns, aliased by the class's first letter unless given one; `select({ ... })` is a tag running `SELECT <list> ...`, and `returning({ ... })` one running `... RETURNING <list>`, each with table columns decoded through their fields and typing the rows. `all`, `any` and `list` return fragments.

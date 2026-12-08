@@ -87,13 +87,14 @@ function hosted(db: Binding): Engine {
 
 ### Raw SQL
 
-`db.raw` holds builders for a statement `Query` can't express, like a report over window functions - `sql`, `all`, `any` and `list`, and for entity tables `table` and `select`. Destructure them once; each works on its own. Every value binds as a parameter in the dialect's placeholders - `?` on SQLite, `$1` on Postgres - so the same query runs on either, and a value never splices into the text. A statement runs where the connection's own statements run: inside `db.session(fn, engine)` on that engine, inside `db.transaction(fn)` in that transaction.
+`db.raw` runs a statement `Query` can't express, like a report over window functions. Destructure what you use once; each works on its own. `run` and `get` run a statement; `sql`, `all`, `any` and `list` build fragments to nest in one; `table`, `select` and `returning` are optional helpers for entity tables. Every value binds as a parameter in the dialect's placeholders - `?` on SQLite, `$1` on Postgres - so the same query runs on either, and a value never splices into the text. A statement runs where the connection's own statements run: inside `db.session(fn, engine)` on that engine, inside `db.transaction(fn)` in that transaction.
 
 ```ts
-const { sql, all, any, list } = db.raw;
+const { run, get, sql, all, any, list } = db.raw;
 
-const posts = await sql<{ id: number, title: string }>`
-  SELECT id, title FROM post
+const posts = await get<{ id: number, title: string }>`
+  SELECT id, title
+  FROM post
   WHERE ${all(
     sql`deleted IS NULL`,
     statuses.length && sql`status IN ${list(statuses)}`,
@@ -101,47 +102,58 @@ const posts = await sql<{ id: number, title: string }>`
     term && any(sql`title LIKE ${`%${term}%`}`, sql`body LIKE ${`%${term}%`}`)
   )}
   ORDER BY created DESC
-  ${limit ? sql`LIMIT ${limit}` : sql``}
-`;
+  ${limit ? sql`LIMIT ${limit}` : sql``}`;
 
-const changed = await sql`DELETE FROM post WHERE created < ${cutoff}`.run();
+const removed = await run`
+  DELETE FROM post
+  WHERE created < ${cutoff}`;
 ```
 
-- `sql` - the tag. A value is one parameter, an array or object included - JSON text on SQLite, the driver's own encoding on Postgres. A nested fragment renders in place, its values bound in order; `` sql`` `` is an empty one. A fragment from another connection throws.
+- `run` - runs the statement and resolves the rows it changed. `db.raw` called as a tag itself is `run`.
+- `get<T>` - runs the statement and resolves its rows as the engine returns them - column names as written, values not converted. `T` types them without checking; it defaults to `Record<string, unknown>`.
+- `sql` - a fragment; it doesn't run. A value is one parameter, an array or object included - JSON text on SQLite, the driver's own encoding on Postgres. A nested fragment renders in place, its values bound in order; `` sql`` `` is an empty one. A fragment from another connection throws. `sql<T>` types it as an entry of `select` or `returning` - the value still isn't converted.
 - `all(...)` / `any(...)` - fragments joined with AND / OR, in parentheses. `false`, `null`, `undefined`, `0` and `''` are skipped, so `` cond && sql`...` `` reads as optional. None left renders `TRUE` for `all`, `FALSE` for `any`. Anything else - a plain string included - throws; write fixed conditions as fragments.
 - `list(values)` - an `IN` operand list, `(?, ?, ?)`. An empty list renders an empty subquery, so `IN` matches nothing and `NOT IN` everything. Use it only for `IN` - a bare array stays one value. One parameter per value counts against the host's limit.
-- Awaiting a fragment resolves the rows as the engine returns them - column names as written, values undecoded. `.run()` resolves the rows changed instead; on SQLite a write returns no rows unless it has `RETURNING`.
 - On SQLite, a Date binds in the connection's `timestamps` storage, a boolean as 0 or 1.
-- A failure rejects with `Error running SQL: <message>` and the statement; `String(fragment)` is the statement, formatted.
-- `db.prepare(text)` takes rendered SQL in the dialect's own placeholders, as `sql` does underneath - `.all(params)` and `.run(params)`.
+- A failure rejects with `Error running SQL: <message>` and the statement; `String(statement)` is the statement, formatted, and `String(fragment)` its text.
+- `db.prepare(text)` takes rendered SQL in the dialect's own placeholders, as `run` and `get` do underneath - `.all(params)` and `.run(params)`.
 
 #### Entity tables in raw SQL
 
-Optional - plain `sql` with table and column names written out is complete on its own. `table` and `select` save the aliases and conversions when a raw query reads entities.
+Optional - plain SQL with table and column names written out is complete on its own. `table`, `select` and `returning` save the aliases and conversions when a raw query reads entities.
 
 ```ts
-const { sql, all, table, select } = db.raw;
-const p = table(Post, "p");
-const u = table(User, "u");
+const { sql, all, table, select, returning } = db.raw;
+const post = table(Post);
+const user = table(User);
 
 const query = select({
-  title: p.title,
-  created: p.created,
-  author: sql`upper(${u.name})`
+  title: post.title,
+  created: post.created,
+  author: sql<string>`upper(${user.name})`
 });
 
 const rows = await query`
-  FROM ${p} JOIN ${u} ON ${p.author} = ${u.id}
-  WHERE ${all(since && sql`${p.created} > ${since}`)}
-`;
-// rows: { title: string, created: Date, author: unknown }[]
+  FROM ${post}
+  JOIN ${user} ON ${post.author} = ${user.id}
+  WHERE ${all(since && sql`${post.created} > ${since}`)}`;
+// rows: { title: string, created: Date, author: string }[]
 ```
 
-- `table(Type, alias?)` - interpolated, `"post" AS "p"`; each stored property is its qualified column, `"p"."title"`, and a relation its key column. The alias defaults to the table name. The reference is frozen and not a statement - it only means something inside a template. A class the connection doesn't use throws.
-- `select({ key: fragment })` - `expression AS "key"` per entry. A `table` column reads back decoded through its field - Dates, booleans, JSON - and types the row; any other fragment arrives as the engine returns it, typed `unknown`.
-- Assign a selection, then use it - as a tag, `` query`FROM ...` `` starts `SELECT <list> FROM ...`; nested, `` sql`SELECT ${output} ...` `` or after `RETURNING`, it types and decodes that statement's rows.
-- On SQLite, `RETURNING` can't name an alias - for a write that returns rows, use `table(Type)` with its default alias. Postgres takes either.
-- `all`, `any`, `list`, a column and a selection are fragments - nest them; only a statement from `sql` or a selection tag is awaited.
+```ts
+const query = returning({ id: post.id, title: post.title });
+
+const rows = await query`
+  UPDATE ${post}
+  SET draft = ${false}
+  WHERE ${post.id} = ${id}`;
+// rows: { id: number, title: string }[]
+```
+
+- `table(Type, alias?)` - interpolated, `"post" AS "p"`; each stored property is its qualified column, `"p"."title"`, and a relation its key column. Without an alias, each statement names the table by its class's first letter, lowercased, numbered from 2 where that's taken - `"p"`, then `"p2"`. The reference is frozen and not a statement - it only means something inside a template. A class the connection doesn't use throws.
+- `select({ key: fragment })` - a tag that runs `SELECT <list>` and then the template: `expression AS "key"` per entry. A `table` column reads back decoded through its field - Dates, booleans, JSON - and types the row; `sql<T>` types its entry as `T`, unconverted; anything else is `unknown`.
+- `returning({ key: fragment })` - the same list, as a tag that runs the template and then `RETURNING <list>`. Columns render as the dialect's `RETURNING` takes them, so an alias works on SQLite too.
+- Assign the selection, then call its tag - it doesn't nest in another statement, and interpolating it throws. For a subquery, nest a `sql` fragment.
 
 ## Sync
 
@@ -204,7 +216,7 @@ class Product extends Type {
 
 ## SQL drivers
 
-`Connection` from `@expressive/sql` implements orm's floor over `Query`. A dialect extends it and supplies `schema`, `prepare(from)` (a builder rendered with a `Generator` subclass, or raw SQL text as given), `sync(fix?, force?)` and `plan(force?)`; a protected `transact(fn)` enables `transaction(fn)`, and a protected `param(index)` - `?` unless overridden - gives `raw.sql` its placeholders.
+`Connection` from `@expressive/sql` implements orm's floor over `Query`. A dialect extends it and supplies `schema`, `prepare(from)` (a builder rendered with a `Generator` subclass, or raw SQL text as given), `sync(fix?, force?)` and `plan(force?)`; a protected `transact(fn)` enables `transaction(fn)`, and a protected `param(index)` - `?` unless overridden - gives raw SQL its placeholders.
 
 `Generator` renders a `Query` builder as SQL; `String(generator)` is the statement. A dialect overrides its protected hooks - `literal`, `insertWith`, `table`, `now` and `param` among them, each documented on `Generator`.
 
