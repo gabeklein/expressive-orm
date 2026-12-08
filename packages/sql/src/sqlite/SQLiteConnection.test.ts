@@ -2900,7 +2900,7 @@ describe("raw table, select and returning", () => {
 
     expect(rows).toEqual([
       { title: "One", published: new Date("2026-01-02T03:04:05.000Z"), draft: false, author: 1, writer: "ANN", count: 2 },
-      { title: "Two", published: null, draft: true, author: 1, writer: "ANN", count: 2 }
+      { title: "Two", published: undefined, draft: true, author: 1, writer: "ANN", count: 2 }
     ]);
     expect(flat(select({ title: article.title })`FROM ${article}`)).toBe('SELECT "a"."title" AS "title" FROM "article" AS "a"');
   })
@@ -2919,7 +2919,25 @@ describe("raw table, select and returning", () => {
     rows satisfies { title: string, draft: boolean }[];
 
     expect(rows).toEqual([{ title: "Two", draft: false }]);
-    expect(flat(query`DELETE FROM ${article}`)).toBe('DELETE FROM "article" AS "art" RETURNING "title" AS "title", "draft" AS "draft"');
+    expect(flat(query`DELETE FROM ${article}`)).toBe('DELETE FROM "article" AS "art" RETURNING "article"."title" AS "title", "article"."draft" AS "draft"');
+  })
+
+  it("will render columns nested in a returning entry by their alias", async () => {
+    const db = await setup();
+    const { sql, table, returning } = db.raw;
+    const article = table(Article);
+    const author = table(Author);
+
+    const query = returning({
+      title: article.title,
+      writer: sql<string>`(SELECT ${author.name} FROM ${author} WHERE ${author.id} = ${article.author})`
+    });
+
+    expect(flat(query`UPDATE ${article} SET draft = ${false}`)).toBe(
+      'UPDATE "article" AS "a" SET draft = ? RETURNING "article"."title" AS "title", ' +
+      '( SELECT "a2"."name" FROM "author" AS "a2" WHERE "a2"."id" = "a"."author_id" ) AS "writer"'
+    );
+    await expect(query`UPDATE ${article} SET draft = ${false}`).rejects.toThrow("no such column: a.author_id");
   })
 
   it("will not take what it can't render", async () => {
@@ -2936,6 +2954,24 @@ describe("raw table, select and returning", () => {
     expect(() => select({ title: "title" as never })).toThrow("select takes sql fragments - got string for title.");
     expect(() => returning({ id: 1 as never })).toThrow("returning takes sql fragments - got number for id.");
     expect(() => String(get`SELECT ${query}`)).toThrow("A function can't be a raw SQL value - run a selection by its own tag.");
+    expect(() => String(get`SELECT ${get`SELECT 1`}`)).toThrow("A statement can't nest in raw SQL - nest a sql fragment instead.");
+    expect(() => select({})).toThrow("select takes at least one entry.");
+    expect(() => returning({})).toThrow("returning takes at least one entry.");
+    expect(() => String(get`${table(Article, "x")} ${table(Author, "x")}`)).toThrow("Two tables in one statement are both aliased x.");
+  })
+
+  it("will not render a composite key as a column", async () => {
+    class Tag extends Type {
+      name = str();
+      kind = str();
+      id = key(() => [this.name, this.kind]);
+    }
+
+    const db = await TestConnection.new([Tag]);
+    const tag = db.raw.table(Tag);
+
+    expect(String(tag.name)).toBe('"t"."name"');
+    expect(() => tag.id).toThrow("Tag.id is a composite key - use the columns of its parts.");
   })
 })
 

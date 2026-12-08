@@ -150,10 +150,10 @@ const rows = await query`
 // rows: { id: number, title: string }[]
 ```
 
-- `table(Type, alias?)` - interpolated, `"post" AS "p"`; each stored property is its qualified column, `"p"."title"`, and a relation its key column. Without an alias, each statement names the table by its class's first letter, lowercased, numbered from 2 where that's taken - `"p"`, then `"p2"`. The reference is frozen and not a statement - it only means something inside a template. A class the connection doesn't use throws.
-- `select({ key: fragment })` - a tag that runs `SELECT <list>` and then the template: `expression AS "key"` per entry. A `table` column reads back decoded through its field - Dates, booleans, JSON - and types the row; `sql<T>` types its entry as `T`, unconverted; anything else is `unknown`.
-- `returning({ key: fragment })` - the same list, as a tag that runs the template and then `RETURNING <list>`. Columns render as the dialect's `RETURNING` takes them, so an alias works on SQLite too.
-- Assign the selection, then call its tag - it doesn't nest in another statement, and interpolating it throws. For a subquery, nest a `sql` fragment.
+- `table(Type, alias?)` - interpolated, `"post" AS "p"`; each stored property is its qualified column, `"p"."title"`, and a relation its key column. Without an alias, each statement names the table by its class's first letter, lowercased, numbered from 2 where that's taken - `"p"`, then `"p2"`. The reference is frozen and not a statement - it only means something inside a template. A composite `id` throws when read - use its parts' columns. Two tables aliased alike in one statement, or a class the connection doesn't use, throw.
+- `select({ key: fragment })` - a tag that runs `SELECT <list>` and then the template: `expression AS "key"` per entry. A `table` column reads back decoded through its field - Dates, booleans, JSON, NULL as `undefined` - and types the row; `sql<T>` types its entry as `T`, unconverted; anything else is `unknown`.
+- `returning({ key: fragment })` - the same list, as a tag that runs the template and then `RETURNING <list>`. A column entry renders as the dialect's `RETURNING` takes it, so an alias works on SQLite too. A column nested inside an entry, like one in a subquery, renders by its alias - SQLite rejects the target table's alias there, so on SQLite keep the target's columns as direct entries.
+- Assign the selection, then call its tag - neither a selection nor a statement from `run` or `get` nests in another, and interpolating one throws. For a subquery, nest a `sql` fragment.
 
 ## Sync
 
@@ -216,7 +216,7 @@ class Product extends Type {
 
 ## SQL drivers
 
-`Connection` from `@expressive/sql` implements orm's floor over `Query`. A dialect extends it and supplies `schema`, `prepare(from)` (a builder rendered with a `Generator` subclass, or raw SQL text as given), `sync(fix?, force?)` and `plan(force?)`; a protected `transact(fn)` enables `transaction(fn)`, and a protected `param(index)` - `?` unless overridden - gives raw SQL its placeholders.
+`Connection` from `@expressive/sql` implements orm's floor over `Query`. A dialect extends it and supplies `schema`, `prepare(from)` (a builder rendered with a `Generator` subclass, or raw SQL text as given), `sync(fix?, force?)` and `plan(force?)`; a protected `transact(fn)` enables `transaction(fn)`, a protected `param(index)` - `?` unless overridden - gives raw SQL its placeholders, and a protected `column(column, alias, table, returning)` renders a `table` column - `alias.column` unless overridden.
 
 `Generator` renders a `Query` builder as SQL; `String(generator)` is the statement. A dialect overrides its protected hooks - `literal`, `insertWith`, `table`, `now` and `param` among them, each documented on `Generator`.
 

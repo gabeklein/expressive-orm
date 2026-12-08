@@ -60,7 +60,11 @@ declare namespace Connection {
     toString(): string;
   }
 
-  /** An entity's table from `raw.table` - interpolated, `table AS alias`; each stored property its column, a relation its key. */
+  /**
+   * An entity's table from `raw.table` - interpolated, `table AS alias`.
+   *
+   * Each stored property is its column, a relation its key. A composite key throws when read.
+   */
   type Ref<T extends Type> = {
     readonly [K in keyof Type.Columns<T>]-?: Value<Type.Columns<T>[K]>;
   };
@@ -120,16 +124,18 @@ declare namespace Connection {
      */
     list(values: readonly unknown[]): Fragment;
     /**
-     * An entity's table, interpolated as `table AS alias`; each stored property is its qualified column, a relation its key column.
+     * An entity's table to interpolate as `table AS alias`, its properties as qualified columns.
      *
+     * A relation is its key column; a composite key throws when read. Two tables aliased alike in one statement throw.
      * Without `alias`, each statement names it by its class's first letter, lowercased - numbered from 2 where that's taken.
      * Throws for a class this connection doesn't use.
      */
     table<T extends Type>(type: Type.Class<T>, alias?: string): Ref<T>;
     /**
-     * A selection list, `expression AS "key"` per entry, as a tag starting a statement with `SELECT` and it.
+     * A tag running `SELECT <list>` and then the template - `expression AS "key"` per entry.
      *
-     * A `table` column entry reads back decoded through its field and typed by it; `sql<T>` typed as `T`; anything else as the engine returns it.
+     * A `table` column entry reads back decoded through its field and typed by it, NULL as `undefined`.
+     * `sql<T>` is typed `T`; anything else is as the engine returns it. An empty shape throws.
      *
      * @example
      * const query = select({ title: post.title, created: post.created });
@@ -139,9 +145,10 @@ declare namespace Connection {
      */
     select<S extends Record<string, Fragment>>(shape: S): Selection<Row<S>>;
     /**
-     * A selection list as `select` makes, as a tag ending a write with `RETURNING` and it.
+     * A tag running the template and then `RETURNING <list>` - entries as in `select`.
      *
-     * Columns render as the dialect's `RETURNING` takes them, so an alias works on SQLite too.
+     * A column entry renders as the dialect's `RETURNING` takes it, so an alias works on SQLite too.
+     * A column nested in an entry renders by its alias, which SQLite rejects there.
      *
      * @example
      * const query = returning({ id: post.id, title: post.title });
@@ -202,9 +209,9 @@ abstract class Connection extends Base {
   abstract prepare(from: Builder | string): Builder.Statement;
 
   /**
-   * Raw SQL on this connection, in its dialect - `run`, `get` and `sql`, with `all`, `any`, `list`, `table`, `select` and `returning`.
+   * Raw SQL on this connection, in its dialect - builders to destructure once.
    *
-   * The same object each time; its members work destructured. Called as a tag itself, it is `run`.
+   * `run`, `get` and `sql`, with `all`, `any`, `list`, `table`, `select` and `returning`. The same object each time; its members work destructured. Called as a tag itself, it is `run`.
    *
    * @example
    * const { get, sql, all, list } = db.raw;
@@ -221,8 +228,8 @@ abstract class Connection extends Base {
     return "?";
   }
 
-  /** A `table` column in raw SQL - `returning` true inside a `returning` list. */
-  protected column(alias: string, column: string, _returning: boolean){
+  /** A `table` column in raw SQL - by its alias, or its quoted table name for an entry of `returning`. */
+  protected column(column: string, alias: string, _table: string, _returning: boolean){
     return `${alias}.${column}`;
   }
 
@@ -338,12 +345,17 @@ class Table {
     public type: Query.Table,
     public alias?: string
   ){}
+
+  /** The table's own name, schema-qualified. */
+  get name(){
+    const { schema, table } = this.type;
+    return `${schema ? quote(schema) + "." : ""}${quote(table)}`;
+  }
 }
 
 /** How one statement renders - its parameters, and the alias of each table in it. */
 class Context {
   params: unknown[] = [];
-  returning = false;
   private aliases = new Map<Table, string>();
 
   constructor(root: Fragment){
@@ -352,6 +364,9 @@ class Context {
 
     for (const table of tables)
       if (table.alias) {
+        if (taken.has(table.alias))
+          throw new Error(`Two tables in one statement are both aliased ${table.alias}.`);
+
         this.aliases.set(table, table.alias);
         taken.add(table.alias);
       }
@@ -385,7 +400,7 @@ class Fragment {
     return this.strings.reduce((text, string, i) => text + this.put(this.values[i - 1], context) + string);
   }
 
-  private put(value: unknown, context: Context){
+  protected put(value: unknown, context: Context){
     if (value instanceof Fragment) {
       if (value.connection !== this.connection)
         throw new Error("A raw SQL fragment can only nest in one from the same connection.");
@@ -395,10 +410,11 @@ class Fragment {
 
     const table = TABLES.get(value as object);
 
-    if (table) {
-      const { schema, table: name } = table.type;
-      return `${schema ? quote(schema) + "." : ""}${quote(name)} AS ${context.alias(table)}`;
-    }
+    if (table)
+      return `${table.name} AS ${context.alias(table)}`;
+
+    if (value instanceof Statement)
+      throw new TypeError("A statement can't nest in raw SQL - nest a sql fragment instead.");
 
     if (typeof value == "function")
       throw new TypeError("A function can't be a raw SQL value - run a selection by its own tag.");
@@ -432,8 +448,8 @@ class Column extends Fragment {
     super(connection, [], []);
   }
 
-  render(context: Context){
-    return this.connection["column"](context.alias(this.table), quote(this.field.column), context.returning);
+  render(context: Context, returning = false){
+    return this.connection["column"](quote(this.field.column), context.alias(this.table), this.table.name, returning);
   }
 
   tables(into: Set<Table>){
@@ -452,6 +468,9 @@ class List extends Fragment {
   ){
     const keys = Object.keys(shape);
 
+    if (!keys.length)
+      throw new TypeError(`${returning ? "returning" : "select"} takes at least one entry.`);
+
     super(connection, ["", ...keys.map((key, i) => ` AS ${quote(key)}${i < keys.length - 1 ? ", " : ""}`)], keys.map(key => shape[key]));
 
     for (const key of keys) {
@@ -465,15 +484,16 @@ class List extends Fragment {
     }
   }
 
-  render(context: Context){
-    context.returning = this.returning;
+  /** Its direct columns render for `RETURNING` in a `returning` list; nested ones as usual. */
+  render(context: Context): string {
+    return this.strings.reduce((text, string, i) => {
+      const value = this.values[i - 1];
+      const put = value instanceof Column && value["connection"] === this.connection
+        ? value.render(context, this.returning)
+        : this.put(value, context);
 
-    try {
-      return super.render(context);
-    }
-    finally {
-      context.returning = false;
-    }
+      return text + put + string;
+    });
   }
 }
 
@@ -510,7 +530,7 @@ class Statement<R> implements Connection.Statement<R> {
     if (this.fields.size)
       for (const row of rows)
         for (const [key, field] of this.fields)
-          row[key] = connection._decode(field, row[key]);
+          row[key] = row[key] == null ? undefined : connection._decode(field, row[key]);
 
     return rows as R;
   }
@@ -571,7 +591,15 @@ function builders(connection: Connection): Connection.Raw {
       const table = new Table(type, alias);
 
       for (const [key, field] of type.fields)
-        ref[key] = new Column(connection, table, field);
+        if (field.parts)
+          Object.defineProperty(ref, key, {
+            enumerable: true,
+            get(){
+              throw new Error(`${type.name}.${key} is a composite key - use the columns of its parts.`);
+            }
+          });
+        else
+          ref[key] = new Column(connection, table, field);
 
       TABLES.set(Object.freeze(ref), table);
 
