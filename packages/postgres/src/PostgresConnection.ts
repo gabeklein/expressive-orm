@@ -138,6 +138,10 @@ export abstract class PostgresConnection extends Connection {
     };
   }
 
+  protected param(index: number){
+    return "$" + (index + 1);
+  }
+
   abstract query(sql: string, params?: any[]): Promise<{ rows: any[], affectedRows?: number }>;
 
   protected async transact<T>(fn: () => Promise<T>): Promise<T> {
@@ -470,7 +474,7 @@ function connection(field: Field){
 }
 
 function datatype(field: Field){
-  return connection(field)._datatype(field);
+  return connection(field)._storage(field);
 }
 
 function definition(field: Field){

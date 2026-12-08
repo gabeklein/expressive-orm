@@ -1194,7 +1194,7 @@ describe("update", () => {
     class Users extends connect() {
       static table = "users";
       name = str();
-      age = num({ type: "integer" });
+      age = num({ datatype: "integer" });
     }
 
     await seed(Users, { name: "John", age: 0 }, { name: "Jane", age: 0 }, { name: "Joe", age: 0 });
@@ -1208,12 +1208,12 @@ describe("update", () => {
       const { age, name } = where(data);
       const user = where(Users);
 
-      expect((age as unknown as DataField).datatype).toBe("");
+      expect((age as unknown as DataField).storage).toBe("");
 
       where(user.name).equal(name);
       where(user).update({ age });
 
-      expect((age as unknown as DataField).datatype).toBe("integer");
+      expect((age as unknown as DataField).storage).toBe("integer");
     });
 
     expect(String(query)).toMatchInlineSnapshot(`

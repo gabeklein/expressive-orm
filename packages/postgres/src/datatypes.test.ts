@@ -12,7 +12,7 @@ function datatype(define: () => unknown){
 
   const field = Test.fields.get("value")!;
 
-  return codecs.get(field.helper!)!.datatype(field);
+  return codecs.get(field.helper!)!.storage(field);
 }
 
 describe("sql", () => {

@@ -175,7 +175,7 @@ describe("fields", () => {
 
   it("will carry column metadata", () => {
     class User extends connect() {
-      name = str({ type: "varchar", length: 3, unique: true });
+      name = str({ datatype: "varchar", length: 3, unique: true });
     }
 
     class Post extends connect() {
@@ -184,7 +184,7 @@ describe("fields", () => {
 
     const name = User.fields.get("name")!;
 
-    expect(name.type).toBe("varchar");
+    expect(name.datatype).toBe("varchar");
     expect(name.length).toBe(3);
     expect(name.unique).toBe(true);
     expect(name.kind).toBe(String);
@@ -1102,7 +1102,7 @@ describe("query rows", () => {
 describe("recency", () => {
   it("will order by a created column without a filter", async () => {
     class Post extends connect() {
-      id = key({ type: "uuid" });
+      id = key({ datatype: "uuid" });
       title = str();
       made = date.created();
     }
@@ -1124,7 +1124,7 @@ describe("recency", () => {
     }
 
     class Tag extends connect() {
-      id = key({ type: "text" });
+      id = key({ datatype: "text" });
       made = date.created();
     }
 
@@ -1149,7 +1149,7 @@ describe("recency", () => {
     }
 
     class Tag extends connect() {
-      id = key({ type: "text" });
+      id = key({ datatype: "text" });
     }
 
     for (const title of ["a", "b", "c"])
@@ -1178,7 +1178,7 @@ describe("recency", () => {
 
   it("will not order without a created column or incrementing id", async () => {
     class Tag extends connect() {
-      id = key({ type: "text" });
+      id = key({ datatype: "text" });
     }
 
     for (const id of ["b", "c", "a"])
@@ -1194,7 +1194,7 @@ describe("recency", () => {
     const made = date.created.and(null);
 
     class Post extends connect() {
-      id = key({ type: "text" });
+      id = key({ datatype: "text" });
       made = made();
     }
 
@@ -1634,7 +1634,7 @@ describe("keyset", () => {
 describe("limited order", () => {
   it("will order a limited filter by recency, then id", async () => {
     class Post extends connect() {
-      id = key({ type: "text" });
+      id = key({ datatype: "text" });
       tag = str();
       made = date.created();
     }
@@ -1651,7 +1651,7 @@ describe("limited order", () => {
 
   it("will order a limited filter by id without recency", async () => {
     class Tag extends connect() {
-      id = key({ type: "text" });
+      id = key({ datatype: "text" });
       group = num();
     }
 
@@ -1667,7 +1667,7 @@ describe("limited order", () => {
 
   it("will break ties in the direction of the first order", async () => {
     class Tag extends connect() {
-      id = key({ type: "text" });
+      id = key({ datatype: "text" });
       group = num();
     }
 
@@ -3214,7 +3214,7 @@ describe("insert conflict", () => {
     }
 
     class Token extends connect() {
-      id = key({ type: "uuid" });
+      id = key({ datatype: "uuid" });
       file = str({ unique: true });
       note = str(null);
     }

@@ -272,8 +272,8 @@ describe("ambient", () => {
     class Coded extends Store {
       protected get codecs(){
         const codec: Connection.Codec = {
-          types: ["text", "integer"],
-          datatype: ({ type }: Field) => type,
+          datatypes: ["text", "integer"],
+          storage: ({ datatype }: Field) => datatype,
           encode: (_field, value) => value,
           decode: (_field, value) => value
         };
@@ -376,15 +376,15 @@ describe("then", () => {
 
 describe("codecs", () => {
   const upper: Connection.Codec = {
-    types: ["text", "varchar"],
-    datatype: ({ type, length }: Field) => length ? `${type}(${length})` : type,
+    datatypes: ["text", "varchar"],
+    storage: ({ datatype, length }: Field) => length ? `${datatype}(${length})` : datatype,
     encode: (_field, value) => String(value).toUpperCase(),
     decode: (_field, value) => String(value).toLowerCase()
   };
 
   const count: Connection.Codec = {
-    types: ["integer"],
-    datatype: () => "int",
+    datatypes: ["integer"],
+    storage: () => "int",
     encode: (_field, value) => `#${value}`,
     decode: (_field, value) => Number(String(value).slice(1))
   };
@@ -397,16 +397,16 @@ describe("codecs", () => {
 
   it("will pass values through without codecs", () => {
     const db = Store.new();
-    const field = new Field("name", { type: "text" });
+    const field = new Field("name", { datatype: "text" });
 
     expect(db._encode(field, "a")).toBe("a");
     expect(db._decode(field, "a")).toBe("a");
-    expect(db._datatype(field)).toBe("text");
+    expect(db._storage(field)).toBe("text");
   })
 
   it("will store a field by its helper's codec", () => {
     class User extends Type {
-      name = str({ type: "varchar", length: 8 });
+      name = str({ datatype: "varchar", length: 8 });
     }
 
     const db = Coded.new([User]);
@@ -414,7 +414,7 @@ describe("codecs", () => {
 
     expect(db._encode(name, "ann")).toBe("ANN");
     expect(db._decode(name, "ANN")).toBe("ann");
-    expect(db._datatype(name)).toBe("varchar(8)");
+    expect(db._storage(name)).toBe("varchar(8)");
     expect(db._encode(name, null)).toBeNull();
     expect(db._decode(name, undefined)).toBeUndefined();
   })
@@ -431,7 +431,7 @@ describe("codecs", () => {
 
     expect(db._encode(author, 3)).toBe("#3");
     expect(db._decode(author, "#3")).toBe(3);
-    expect(db._datatype(author)).toBe("int");
+    expect(db._storage(author)).toBe("int");
   })
 
   it("will refuse to bind a type it can't store", () => {
@@ -451,7 +451,7 @@ describe("codecs", () => {
 
   it("will refuse a datatype its codec lacks", () => {
     class Doc extends Type {
-      body = str({ type: "uuid" });
+      body = str({ datatype: "uuid" });
     }
 
     expect(() => Coded.new([Doc])).toThrow("Coded can't store str type 'uuid' (Doc.body).");
@@ -526,7 +526,7 @@ describe("identity map", () => {
     const user = await User.new({ name: "Gabe" });
     const destroyed = vi.fn();
 
-    user.get(null, destroyed);
+    user.set(null, destroyed);
     db.set(null);
 
     expect(destroyed).toHaveBeenCalled();
@@ -1125,7 +1125,7 @@ describe("session", () => {
     const user = await db.session(() => User.get(id));
     const destroyed = vi.fn();
 
-    user.get(null, destroyed);
+    user.set(null, destroyed);
     await db.close();
 
     expect(destroyed).not.toHaveBeenCalled();

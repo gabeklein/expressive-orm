@@ -67,7 +67,7 @@ describe("schema", () => {
 
   it("will refuse a datatype it can't store", async () => {
     class Doc extends Type {
-      blob = json({ type: "blob" });
+      blob = json({ datatype: "blob" });
     }
 
     expect(() => SQLiteConnection.new({ Doc })).toThrow("SQLiteConnection can't store json type 'blob' (Doc.blob).");
@@ -1509,7 +1509,7 @@ describe("timestamps", () => {
 
   it("will keep created on replace", async () => {
     class Image extends Type {
-      id = key({ type: "text", column: "name" });
+      id = key({ datatype: "text", column: "name" });
       prompt = str(null);
       created = date.created();
       mtime = date.updated();
@@ -1527,7 +1527,7 @@ describe("timestamps", () => {
 
   it("will compare and write the database time", async () => {
     class Session extends Type {
-      id = key({ type: "text" });
+      id = key({ datatype: "text" });
       expires = date();
     }
 
@@ -1584,7 +1584,7 @@ describe("timestamps", () => {
 
   describe("storage", () => {
     class Session extends Type {
-      id = key({ type: "text" });
+      id = key({ datatype: "text" });
       created = date.created();
       expires = date();
     }
@@ -1812,7 +1812,7 @@ describe("plan", () => {
 
   it("will throw for a column without a datatype", async () => {
     class Foo extends Type {
-      bar = str({ type: "" as "text" });
+      bar = str({ datatype: "" as "text" });
     }
 
     await expect(open([Foo])).rejects.toThrow("SQLiteConnection can't store str type '' (Foo.bar).");
@@ -1880,7 +1880,7 @@ describe("plan", () => {
     class Post extends Type {
       title = str();
       rank = num(null);
-      score = num({ type: "real", nullable: true });
+      score = num({ datatype: "real", nullable: true });
       note = str(null);
     }
 
@@ -1963,7 +1963,7 @@ describe("plan", () => {
     class Post extends Type {
       title = str();
       rank = num(null);
-      score = num({ type: "real", nullable: true });
+      score = num({ datatype: "real", nullable: true });
     }
 
     const { conn, db } = await open([Post],
@@ -2157,6 +2157,66 @@ describe("prepare", () => {
     builder.use(Foo);
 
     expect(await conn.prepare(builder).all()).toEqual([{ "COUNT(*)": 0 }]);
+  })
+
+  it("will run raw SQL", async () => {
+    class Foo extends Type {
+      name = str();
+    }
+
+    const conn = await TestConnection.new([Foo]);
+
+    expect(await conn.prepare("INSERT INTO foo (name) VALUES (?), (?)").run(["a", "b"])).toBe(2);
+    expect(await conn.prepare("SELECT name FROM foo WHERE id = ?1 OR name = ?1").all(["b"])).toEqual([{ name: "b" }]);
+    expect(String(conn.prepare("select name from foo"))).toBe("SELECT\n  name\nFROM\n  foo");
+  })
+
+  it("will bind raw parameters as the connection stores them", async () => {
+    const date = new Date("2026-01-02T03:04:05.678Z");
+    const bound = async (timestamps: "ms" | "seconds" | "iso") => {
+      const conn = SQLiteConnection.new([], { timestamps });
+      const [row] = await conn.prepare("SELECT ? AS date, ? AS flag, ? AS data, ? AS empty").all([date, true, { a: 1 }, null]);
+
+      await conn.close();
+
+      return row;
+    };
+
+    expect(await bound("ms")).toEqual({ date: 1767323045678, flag: 1, data: '{"a":1}', empty: null });
+    expect(await bound("seconds")).toMatchObject({ date: 1767323045 });
+    expect(await bound("iso")).toMatchObject({ date: "2026-01-02T03:04:05.678Z" });
+  })
+
+  it("will run raw SQL in the current session and transaction", async () => {
+    class Foo extends Type {
+      name = str();
+    }
+
+    const db = await SQLiteConnection.new([Foo]);
+    const other = await createEngine(":memory:");
+    const count = () => db.prepare("SELECT count(*) AS n FROM foo").all();
+
+    await other.exec(db.schema);
+    await db.session(() => db.prepare("INSERT INTO foo (name) VALUES (?)").run(["a"]), other);
+
+    expect(await count()).toEqual([{ n: 0 }]);
+    expect(await db.session(count, other)).toEqual([{ n: 1 }]);
+
+    await expect(db.transaction(async () => {
+      await db.prepare("INSERT INTO foo (name) VALUES (?)").run(["b"]);
+      expect(await count()).toEqual([{ n: 1 }]);
+      throw new Error("undo");
+    })).rejects.toThrow("undo");
+
+    expect(await count()).toEqual([{ n: 0 }]);
+    await other.close();
+    await db.close();
+  })
+
+  it("will report failed raw SQL", async () => {
+    const conn = await TestConnection.new([]);
+
+    await expect(conn.prepare("SELECT * FROM missing").all()).rejects.toThrow(/^Error running SQL: no such table: missing\nSELECT/);
   })
 
   it("will rethrow a non-error", async () => {
@@ -2639,6 +2699,53 @@ describe("engine", () => {
   })
 })
 
+describe("sql", () => {
+  class Post extends Type {
+    author = str();
+    draft = bool();
+  }
+
+  it("will bind values and nest fragments", async () => {
+    const db = await TestConnection.new([Post]);
+
+    expect(await db.sql`INSERT INTO post (author, draft) VALUES (${"ann"}, ${true}), (${"bob"}, ${false})`.run()).toBe(2);
+
+    const drafts = (draft: boolean) => db.sql`AND draft = ${draft}`;
+    const query = db.sql<{ author: string }>`SELECT author FROM post WHERE author <> ${"zed"} ${drafts(true)}`;
+
+    expect(await query).toEqual([{ author: "ann" }]);
+    expect(String(query)).toBe("SELECT\n  author\nFROM\n  post\nWHERE\n  author <> ?\n  AND draft = ?");
+    expect(await db.sql`SELECT ${1} AS n`).toEqual([{ n: 1 }]);
+  })
+
+  it("will run destructured", async () => {
+    const { sql } = await TestConnection.new([Post]);
+
+    expect(await sql`SELECT ${1} AS n ${sql`, ${2} AS m`}`).toEqual([{ n: 1, m: 2 }]);
+  })
+
+  it("will run in the current transaction", async () => {
+    const db = await TestConnection.new([Post]);
+
+    await expect(db.transaction(async () => {
+      await db.sql`INSERT INTO post (author, draft) VALUES (${"ann"}, ${false})`.run();
+      expect(await db.sql`SELECT count(*) AS n FROM post`).toEqual([{ n: 1 }]);
+      throw new Error("undo");
+    })).rejects.toThrow("undo");
+
+    expect(await db.sql`SELECT count(*) AS n FROM post`).toEqual([{ n: 0 }]);
+  })
+
+  it("will reject as a promise", async () => {
+    const db = await TestConnection.new([Post]);
+    const done = vi.fn();
+
+    expect(await db.sql`SELECT * FROM missing`.catch(error => error.message)).toMatch(/^Error running SQL: no such table: missing/);
+    await expect(db.sql`SELECT * FROM missing`.finally(done)).rejects.toThrow("no such table");
+    expect(done).toHaveBeenCalledOnce();
+  })
+})
+
 describe("session", () => {
   it("will run statements on the session's engine", async () => {
     class User extends Type {
@@ -2937,7 +3044,7 @@ describe("session", () => {
 describe("recency", () => {
   it("will take the newest by a created column", async () => {
     class Note extends Type {
-      id = key({ type: "uuid" });
+      id = key({ datatype: "uuid" });
       text = str();
       made = date.created();
     }
@@ -2959,7 +3066,7 @@ describe("recency", () => {
 
   it("will read a filter in batches, newest first", async () => {
     class Item extends Type {
-      id = key({ type: "text" });
+      id = key({ datatype: "text" });
       group = num();
       made = date.created();
     }

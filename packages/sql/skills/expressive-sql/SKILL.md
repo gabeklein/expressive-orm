@@ -85,13 +85,35 @@ function hosted(db: Binding): Engine {
 - Refusing transactions - `transaction()` rejects; `db.transaction(fn)` then rejects with that error before `fn` runs. Omitting `transaction` instead means `BEGIN`/`COMMIT` through `exec`, right only for a host on one connection.
 - Per request - `db.session(() => handle(request), hosted(env.DB))` runs the request on that engine with its own identity map (`expressive-orm/SKILL.md#sessions`), so `get` never serves a row another process changed. A session takes any `Engine`, used as given and left open. Where SQLite can't load, build the connection with no source (`SQLiteConnection.new(types)`) and never await it or run anything outside a session - a statement outside one rejects with `SQLiteConnection has no source, and no SQLite loads in this runtime`. `session` rejects a non-engine (say `env` for `env.DB`) before `fn` runs. `sync`, or awaiting the connection, inside a session on an engine other than the connection's own rejects - sync from a deploy step.
 
+### Raw SQL
+
+`db.sql` runs a statement `Query` can't express, like a report over window functions - destructure it once and use it as a tag. Each interpolated value binds as a parameter in the dialect's placeholders - `?` on SQLite, `$1` on Postgres - so the same template runs on either, and a value never splices into the text. It runs where the connection's own statements run: inside `db.session(fn, engine)` on that engine, inside `db.transaction(fn)` in that transaction.
+
+```ts
+const { sql } = db;
+const since = new Date(Date.now() - 86400000);
+const posts = await sql<{ author: string, posts: number }>`
+  SELECT author, count(*) AS posts FROM post WHERE created > ${since} GROUP BY author
+`;
+
+const drafts = (only: boolean) => only ? sql`AND draft = ${true}` : sql``;
+const changed = await sql`DELETE FROM post WHERE created < ${since} ${drafts(true)}`.run();
+```
+
+- `sql` is a method, bound like any Model's, so it destructures. The package's own `sql` export is the datatype vocabulary - in a module that declares entities too, keep the tag as `db.sql` or rename it on destructure.
+- Awaiting resolves the rows as the engine returns them - column names as written, values undecoded. `.run()` resolves the rows changed instead; on SQLite a write returns no rows unless it has `RETURNING`.
+- A nested `sql` renders in place, its values bound in order - build optional clauses from fragments, with `` sql`` `` for none.
+- On SQLite, a Date binds in the connection's `timestamps` storage, a boolean as 0 or 1, any other object as JSON text.
+- A failure rejects with `Error running SQL: <message>` and the statement; `String(statement)` is the statement, formatted.
+- `db.prepare(text)` takes rendered SQL in the dialect's own placeholders, as `sql` does underneath - `.all(params)` and `.run(params)`.
+
 ## Sync
 
 Awaiting a connection runs `sync`:
 
 - Missing tables are created, missing columns and indexes added, existing ones checked against the classes.
 - A new column reads `undefined` or its `fallback` on old rows. One that cannot fill existing rows - primary, `UNIQUE`, `NOT NULL` without a `fallback` or defaulting to now - is reported and nothing changes. A nullable column defaulting to now is added without the default; inserts fill it.
-- Type and nullability drift is reported. `sync(true, true)` rebuilds the table, refusing while a row would not fit or a value would not convert. A rebuild keeps columns not on the class, indexes and triggers, but not UNIQUE or REFERENCES on columns the class doesn't declare, and refuses while any row references a missing one.
+- Column type and nullability drift is reported. `sync(true, true)` rebuilds the table, refusing while a row would not fit or a value would not convert. A rebuild keeps columns not on the class, indexes and triggers, but not UNIQUE or REFERENCES on columns the class doesn't declare, and refuses while any row references a missing one.
 - A timestamp column declared INTEGER under `"iso"`, or TEXT under `"ms"` or `"seconds"`, is reported with the `timestamps` option that keeps it. `sync(true, true)` does not convert it - converting would guess the unit.
 - `static schema` is reported - SQLite has none.
 - A relation column missing while `<table>_id` exists is reported, not added - set `{ column: "<table>_id" }` to keep the old one.
@@ -112,7 +134,7 @@ The entry is the module that creates the connections - imported with `sync` held
 
 ## Datatypes
 
-Datatypes are orm's (`expressive-orm/SKILL.md#entities`); `sql.*` is shorthand for the declaration: `str(sql.varchar(40))` is `str({ type: "varchar", length: 40 })`. SQLite stores:
+Datatypes are orm's (`expressive-orm/SKILL.md#entities`); `sql.*` is shorthand for the declaration: `str(sql.varchar(40))` is `str({ datatype: "varchar", length: 40 })`. SQLite stores:
 
 | Helper | SQLite |
 |---|---|
@@ -137,7 +159,7 @@ class Product extends Type {
 
 - `num()` is a 32-bit integer - a fraction or a value outside 32-bit range throws on write. `sql.bigint` for large integers, `sql.real` or `sql.numeric(p, s)` for fractions.
 - A `timestamp`'s storage is the connection's: `SQLiteConnection.new(types, { source: "app.db", timestamps: "seconds" })`. `"ms"` (default) and `"seconds"` are INTEGER epoch values; `"iso"` is ISO 8601 UTC text, for reading in a DB browser. Every connection to one file must agree. A database written by 0.6-0.11 holds ISO text - open it with `{ timestamps: "iso" }`.
-- Options a factory doesn't take go in an object - `date({ type: "timestamp", precision: 3 })`.
+- Options a factory doesn't take go in an object - `date({ datatype: "timestamp", precision: 3 })`.
 - `sql.now` is the database's current time in the column's storage - as a `fallback`, in a statics write or comparison (`lessThan(sql.now)`), or in a `Query`. Statics read it from the app's clock.
 - The SQL floor checks values again before storing, so rows forwarded from a client meet the same rules.
 - A `date` type is a calendar day, read back as local midnight and stored `YYYY-MM-DD`, so zones never shift it; `sql.now` on it is the UTC day.
@@ -146,7 +168,7 @@ class Product extends Type {
 
 ## SQL drivers
 
-`Connection` from `@expressive/sql` implements orm's floor over `Query`. A dialect extends it and supplies `schema`, `prepare(builder)` (rendering with a `Generator` subclass), `sync(fix?, force?)` and `plan(force?)`; a protected `transact(fn)` enables `transaction(fn)`.
+`Connection` from `@expressive/sql` implements orm's floor over `Query`. A dialect extends it and supplies `schema`, `prepare(from)` (a builder rendered with a `Generator` subclass, or raw SQL text as given), `sync(fix?, force?)` and `plan(force?)`; a protected `transact(fn)` enables `transaction(fn)`, and a protected `param(index)` - `?` unless overridden - gives `sql` its placeholders.
 
 `Generator` renders a `Query` builder as SQL; `String(generator)` is the statement. A dialect overrides its protected hooks - `literal`, `insertWith`, `table`, `now` and `param` among them, each documented on `Generator`.
 

@@ -1,4 +1,4 @@
-import { DataTypes, Exact, field, Has, OptionsOf, PEEK, presets } from "./fields";
+import { NameOf, Exact, field, Has, OptionsOf, PEEK, peek, presets } from "./fields";
 import { configure, Field, Nullable, underscore } from './Field';
 import type { Builder } from './query/Builder';
 import Type, { adopt } from "./Type";
@@ -6,7 +6,7 @@ import Type, { adopt } from "./Type";
 const ONE = new WeakMap<Type.Class, Map<Type.Class, Field | null>>();
 
 class OneToOneField<T extends Type = Type> extends Field {
-  declare type: one.DataType;
+  declare datatype: one.Datatype;
   declare entity: Type.Class<T>;
   declare onDelete?: string;
   declare onUpdate?: string;
@@ -57,7 +57,7 @@ class OneToOneField<T extends Type = Type> extends Field {
       return (value as any).id;
 
     if(value instanceof Class){
-      const id = value.get("id", false);
+      const id = peek(value, "id");
 
       if (id == null)
         throw new Error(`Cannot assign unsaved ${Class.name} to ${column}`);
@@ -103,18 +103,18 @@ export function getRelated<T extends Type.Class>(Class: T, type: Type.Class) {
 
 declare namespace one {
   /** Datatypes `one()` accepts - none; the column takes the related key's datatype. */
-  interface Types {}
+  interface Datatypes {}
 
   /** Name of a registered `one()` datatype. */
-  type DataType = DataTypes<Types>;
+  type Datatype = NameOf<Datatypes>;
 
   /** One option of `one()` - `null`, `lazy`, a datatype, or an object of column options. */
-  type Options = OptionsOf<Types, OneToOneField>;
+  type Options = OptionsOf<Datatypes, OneToOneField>;
 
   /** `one` with options preset - same signature, presets after the class. */
-  let and: <P extends Options[]>(...preset: P & Exact<P, Types>) => <T extends Type, C extends Options[]>(
+  let and: <P extends Options[]>(...preset: P & Exact<P, Datatypes>) => <T extends Type, C extends Options[]>(
     from: Type.Class<T>,
-    ...config: C & Exact<C, Types>
+    ...config: C & Exact<C, Datatypes>
   ) => Has<[...P, ...C], Nullable> extends true ? T | undefined : T;
 }
 
@@ -132,7 +132,7 @@ declare namespace one {
  * author = one(User);
  * editor = one(User, null, lazy);
  */
-function one<T extends Type, C extends one.Options[]>(from: Type.Class<T>, ...config: C & Exact<C, one.Types>){
+function one<T extends Type, C extends one.Options[]>(from: Type.Class<T>, ...config: C & Exact<C, one.Datatypes>){
   return field<Has<C, Nullable> extends true ? T | undefined : T, OneToOneField<T>>(
     (key, parent) => {
       const field = configure(new OneToOneField<T>(key), [{ helper: one, entity: from, column: `${underscore(key)}_id` }, ...config]);
@@ -181,7 +181,7 @@ function one<T extends Type, C extends one.Options[]>(from: Type.Class<T>, ...co
 
       return {
         value: undefined,
-        get() {
+        get(_: unknown, read: () => unknown) {
           if (PEEK.has(subject))
             return id ?? (store[key] as Type | undefined)?.id;
 
@@ -198,7 +198,7 @@ function one<T extends Type, C extends one.Options[]>(from: Type.Class<T>, ...co
             );
           }
 
-          return subject.get(key as any);
+          return read();
         },
         set(next: unknown) {
           id = undefined;

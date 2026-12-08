@@ -36,8 +36,8 @@ export class Field<T = unknown> {
   key: string;
   /** Column name - the property in snake case unless `{ column }` is given. */
   column: string;
-  /** Datatype name, from the helper's `Types`. */
-  type = "";
+  /** Datatype name, from the helper's `Datatypes`. */
+  datatype = "";
   /** The base helper declaring it - `str`, `num`, `bool`, `date`, `json` or `one`. A driver picks its codec by it. */
   helper?: Function;
   /** Constructor of the JS value - `String`, `Number`, `Boolean`, `Date` or `Object`. */

@@ -151,14 +151,21 @@ export class SQLiteConnection extends Connection {
   }
 
   /**
-   * Compile a builder to SQLite SQL.
+   * Compile a builder, or take raw SQL, as a statement on this connection's database.
    *
+   * Runs where the connection's own statements run - in the current session and transaction.
+   * Raw SQL takes positional `?` or `?NNN` parameters. A Date binds in the connection's `timestamps` storage, a boolean as 0 or 1, and any other object as JSON text.
+   * Rows come back as the database returns them - no field decodes them.
    * A failure when run rethrows as `Error running SQL: <message>` with the statement.
+   *
+   * @example
+   * const rows = await db.prepare("SELECT name FROM user WHERE created > ?").all([since]);
    */
-  prepare(builder: Builder){
-    const sql = String(new SQLiteGenerator(builder, this.timestamps));
+  prepare(from: Builder | string){
+    const sql = typeof from == "string" ? from : String(new SQLiteGenerator(from, this.timestamps));
     const string = (x?: unknown[]) => x
       ? x.map(x => (
+        x instanceof Date ? stamp(x, this.timestamps) :
         x !== null && typeof x === 'object' ? JSON.stringify(x) :
         typeof x === 'boolean' ? Number(x) :
         x
@@ -179,7 +186,7 @@ export class SQLiteConnection extends Connection {
       }
     };
 
-    const counts = !builder.returns && !builder.inserts.size && !builder.updates.size && !builder.deletes.size;
+    const counts = typeof from != "string" && !from.returns && !from.inserts.size && !from.updates.size && !from.deletes.size;
 
     return {
       all: (p?: any[]) => run(e => e.all(sql, string(p))),
@@ -588,7 +595,7 @@ function restored(field: Field, info: TableInfo){
   const found = info.type.toUpperCase();
   const expected = affinity(field);
 
-  if (target.type !== "timestamp" || found === expected || !["INTEGER", "TEXT"].includes(found))
+  if (target.datatype !== "timestamp" || found === expected || !["INTEGER", "TEXT"].includes(found))
     return;
 
   const mode = connection(field)["timestamps"];
@@ -708,22 +715,26 @@ const AFFINITY: Record<string, string> = {
   json: "TEXT"
 };
 
+function stamp(date: Date, timestamps: Timestamps){
+  return timestamps == "iso" ? date.toISOString() : Math.floor(date.getTime() / (timestamps == "seconds" ? 1000 : 1));
+}
+
 function storage(timestamps: Timestamps): ReadonlyMap<Function, Connection.Codec> {
   const scale = timestamps == "seconds" ? 1000 : 1;
 
   return new Map(Array.from(codecs, ([helper, codec]) => {
-    const datatype = (field: Field) => AFFINITY[field.type];
+    const storage = (field: Field) => AFFINITY[field.datatype];
 
     if (helper !== date || timestamps == "iso")
-      return [helper, { ...codec, datatype }];
+      return [helper, { ...codec, storage }];
 
     return [helper, {
       ...codec,
-      datatype: (field: Field) => field.type == "timestamp" ? "INTEGER" : datatype(field),
-      encode: (field: Field, value: unknown) => field.type == "timestamp"
+      storage: (field: Field) => field.datatype == "timestamp" ? "INTEGER" : storage(field),
+      encode: (field: Field, value: unknown) => field.datatype == "timestamp"
         ? Math.floor((value as Date).getTime() / scale)
         : codec.encode(field, value),
-      decode: (field: Field, value: unknown) => field.type == "timestamp" && typeof value == "number"
+      decode: (field: Field, value: unknown) => field.datatype == "timestamp" && typeof value == "number"
         ? new Date(value * scale)
         : codec.decode(field, value)
     }];
@@ -741,7 +752,7 @@ function connection(field: Field){
 }
 
 function affinity(field: Field){
-  return connection(field)._datatype(field);
+  return connection(field)._storage(field);
 }
 
 function literal(field: Field, value: unknown){
