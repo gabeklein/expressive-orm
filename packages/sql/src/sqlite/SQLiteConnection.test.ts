@@ -3087,7 +3087,7 @@ describe("recency", () => {
 
   it("will resume after a row sent through JSON", async () => {
     class Item extends Type {
-      id = key({ type: "text" });
+      id = key({ datatype: "text" });
       made = date.created();
     }
 

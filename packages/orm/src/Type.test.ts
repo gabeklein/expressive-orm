@@ -1462,7 +1462,7 @@ describe("keyset", () => {
 
   it("will continue through ties in a created order", async () => {
     class Post extends connect() {
-      id = key({ type: "text" });
+      id = key({ datatype: "text" });
       name = str();
       made = date.created();
     }
