@@ -27,20 +27,21 @@ class TestConnection extends PGLiteConnection {
   }
 }
 
-describe("sql", () => {
+describe("raw", () => {
   it("will bind values as numbered parameters", async () => {
     class Post extends Type {
       author = str();
     }
 
-    const db = await TestConnection.new([Post]);
+    const { sql, all, any, list } = (await TestConnection.new([Post])).raw;
 
-    expect(await db.sql`INSERT INTO post (author) VALUES (${"ann"}), (${"bob"})`.run()).toBe(2);
+    expect(await sql`INSERT INTO post (author) VALUES (${"ann"}), (${"bob"})`.run()).toBe(2);
 
-    const query = db.sql`SELECT author FROM post WHERE author <> ${"zed"} ${db.sql`AND author = ${"bob"}`}`;
+    const query = sql`SELECT author FROM post WHERE ${all(sql`author <> ${"zed"}`, any(sql`author IN ${list(["bob", "cat"])}`))}`;
 
     expect(await query).toEqual([{ author: "bob" }]);
-    expect(String(query)).toContain("author <> $1\n  AND author = $2");
+    expect(String(query).replace(/\s+/g, " ")).toContain("( author <> $1 AND (author IN ($2, $3)) )");
+    expect(await sql`SELECT author FROM post WHERE ${all()} AND author NOT IN ${list([])} AND NOT ${any()}`).toHaveLength(2);
   })
 })
 

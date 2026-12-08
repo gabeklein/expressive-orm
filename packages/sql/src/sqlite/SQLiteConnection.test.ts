@@ -2699,49 +2699,98 @@ describe("engine", () => {
   })
 })
 
-describe("sql", () => {
+describe("raw", () => {
   class Post extends Type {
     author = str();
     draft = bool();
   }
 
-  it("will bind values and nest fragments", async () => {
+  it("will give the same builders each time", async () => {
     const db = await TestConnection.new([Post]);
 
-    expect(await db.sql`INSERT INTO post (author, draft) VALUES (${"ann"}, ${true}), (${"bob"}, ${false})`.run()).toBe(2);
+    expect(db.raw).toBe(db.raw);
+  })
 
-    const drafts = (draft: boolean) => db.sql`AND draft = ${draft}`;
-    const query = db.sql<{ author: string }>`SELECT author FROM post WHERE author <> ${"zed"} ${drafts(true)}`;
+  it("will bind values and nest fragments", async () => {
+    const { sql } = (await TestConnection.new([Post])).raw;
+
+    expect(await sql`INSERT INTO post (author, draft) VALUES (${"ann"}, ${true}), (${"bob"}, ${false})`.run()).toBe(2);
+
+    const drafts = (draft: boolean) => sql`AND draft = ${draft}`;
+    const query = sql<{ author: string }>`SELECT author FROM post WHERE author <> ${"zed"} ${drafts(true)}`;
 
     expect(await query).toEqual([{ author: "ann" }]);
     expect(String(query)).toBe("SELECT\n  author\nFROM\n  post\nWHERE\n  author <> ?\n  AND draft = ?");
-    expect(await db.sql`SELECT ${1} AS n`).toEqual([{ n: 1 }]);
+    expect(await sql`SELECT ${[1, 2]} AS list`).toEqual([{ list: "[1,2]" }]);
   })
 
-  it("will run destructured", async () => {
-    const { sql } = await TestConnection.new([Post]);
+  it("will join conditions with all and any", async () => {
+    const { sql, all, any } = (await TestConnection.new([Post])).raw;
 
-    expect(await sql`SELECT ${1} AS n ${sql`, ${2} AS m`}`).toEqual([{ n: 1, m: 2 }]);
+    await sql`INSERT INTO post (author, draft) VALUES (${"ann"}, ${true}), (${"bob"}, ${false}), (${"cat"}, ${true})`.run();
+
+    const authors = (where: unknown) => sql<{ author: string }>`SELECT author FROM post WHERE ${where} ORDER BY author`;
+    const name = (author: string) => sql`author = ${author}`;
+    const none = "";
+
+    expect(await authors(all(sql`draft = ${true}`, false, null, any(name("ann"), name("bob"), undefined)))).toEqual([{ author: "ann" }]);
+    const flat = (fragment: unknown) => String(fragment).replace(/\s+/g, " ");
+
+    expect(flat(all(sql`draft = ${true}`, any(name("ann"), name("bob"))))).toBe("( draft = ? AND ( author = ? OR author = ? ) )");
+    expect(await authors(all(none && name("ann"), [].length && name("bob")))).toHaveLength(3);
+    expect(await authors(any())).toEqual([]);
+    expect(flat(all(name("ann")))).toBe("(author = ?)");
+  })
+
+  it("will not join anything but fragments", async () => {
+    const { all, any } = (await TestConnection.new([Post])).raw;
+
+    expect(() => all("draft = 1" as never)).toThrow("all and any take sql fragments - got string.");
+    expect(() => any(1 as never)).toThrow("all and any take sql fragments - got number.");
+  })
+
+  it("will render a list for IN and NOT IN", async () => {
+    const { sql, list } = (await TestConnection.new([Post])).raw;
+
+    await sql`INSERT INTO post (author, draft) VALUES (${"ann"}, ${true}), (${"bob"}, ${false})`.run();
+
+    const count = async (where: unknown) => (await sql<{ n: number }>`SELECT count(*) AS n FROM post WHERE ${where}`)[0].n;
+
+    expect(await count(sql`author IN ${list(["ann", "zed"])}`)).toBe(1);
+    expect(String(sql`author IN ${list(["ann", "bob", "cat"])}`)).toBe("author IN (?, ?, ?)");
+    expect(await count(sql`author IN ${list([])}`)).toBe(0);
+    expect(await count(sql`author NOT IN ${list([])}`)).toBe(2);
+    expect(() => list("ann" as never)).toThrow("list takes an array.");
+  })
+
+  it("will not nest a fragment from another connection", async () => {
+    const a = await SQLiteConnection.new([]);
+    const b = await SQLiteConnection.new([]);
+
+    expect(() => String(a.raw.sql`SELECT ${b.raw.sql`1`}`)).toThrow("A raw SQL fragment can only nest in one from the same connection.");
+    await a.close();
+    await b.close();
   })
 
   it("will run in the current transaction", async () => {
     const db = await TestConnection.new([Post]);
+    const { sql } = db.raw;
 
     await expect(db.transaction(async () => {
-      await db.sql`INSERT INTO post (author, draft) VALUES (${"ann"}, ${false})`.run();
-      expect(await db.sql`SELECT count(*) AS n FROM post`).toEqual([{ n: 1 }]);
+      await sql`INSERT INTO post (author, draft) VALUES (${"ann"}, ${false})`.run();
+      expect(await sql`SELECT count(*) AS n FROM post`).toEqual([{ n: 1 }]);
       throw new Error("undo");
     })).rejects.toThrow("undo");
 
-    expect(await db.sql`SELECT count(*) AS n FROM post`).toEqual([{ n: 0 }]);
+    expect(await sql`SELECT count(*) AS n FROM post`).toEqual([{ n: 0 }]);
   })
 
   it("will reject as a promise", async () => {
-    const db = await TestConnection.new([Post]);
+    const { sql } = (await TestConnection.new([Post])).raw;
     const done = vi.fn();
 
-    expect(await db.sql`SELECT * FROM missing`.catch(error => error.message)).toMatch(/^Error running SQL: no such table: missing/);
-    await expect(db.sql`SELECT * FROM missing`.finally(done)).rejects.toThrow("no such table");
+    expect(await sql`SELECT * FROM missing`.catch((error: Error) => error.message)).toMatch(/^Error running SQL: no such table: missing/);
+    await expect(sql`SELECT * FROM missing`.finally(done)).rejects.toThrow("no such table");
     expect(done).toHaveBeenCalledOnce();
   })
 })

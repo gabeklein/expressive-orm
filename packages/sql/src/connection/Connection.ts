@@ -33,9 +33,9 @@ declare namespace Connection {
   }
 
   /**
-   * Raw SQL from `sql`, run when awaited.
+   * A fragment of raw SQL from `raw.sql`, run when awaited.
    *
-   * Awaiting it resolves the rows, undecoded. Nested in another `sql` it renders in place, its values bound in order.
+   * Awaiting it resolves the rows, undecoded. Nested in another fragment it renders in place, its values bound in order.
    */
   interface Sql<T = any> extends PromiseLike<T[]> {
     /** Run it, resolving the rows changed. */
@@ -44,6 +44,38 @@ declare namespace Connection {
     finally(onFinally?: (() => void) | null): Promise<T[]>;
     /** The statement as the connection runs it. */
     toString(): string;
+  }
+
+  /** A condition for `all` or `any` - a fragment, or an empty value they skip. */
+  type Condition = Sql | false | null | undefined | "" | 0;
+
+  /** Builders for raw SQL on one connection, in its dialect. */
+  interface Raw {
+    /**
+     * Raw SQL as a template - each value binds as one parameter, arrays and objects included.
+     *
+     * A nested fragment renders in place. Runs through `prepare` - in the current session and transaction, rows undecoded.
+     * A fragment from another connection throws.
+     */
+    sql<T = any>(strings: TemplateStringsArray, ...values: unknown[]): Sql<T>;
+    /**
+     * Conditions joined with AND, in parentheses - empty values skipped, `TRUE` when none remain.
+     *
+     * Anything but a fragment or an empty value throws.
+     */
+    all(...conditions: Condition[]): Sql;
+    /**
+     * Conditions joined with OR, in parentheses - empty values skipped, `FALSE` when none remain.
+     *
+     * Anything but a fragment or an empty value throws.
+     */
+    any(...conditions: Condition[]): Sql;
+    /**
+     * An `IN` operand list, one parameter per value.
+     *
+     * An empty list renders an empty subquery, so `IN` matches nothing and `NOT IN` everything. Anything but an array throws.
+     */
+    list(values: readonly unknown[]): Sql;
   }
 
   /** What `sync` would do, and what stops it. */
@@ -95,18 +127,19 @@ abstract class Connection extends Base {
   abstract prepare(from: Builder | string): Builder.Statement;
 
   /**
-   * Raw SQL as a template - each value binds as a parameter, in this dialect's placeholders.
+   * Builders for raw SQL on this connection - `sql`, `all`, `any` and `list`, in its dialect.
    *
-   * A nested `sql` renders in place. Runs through `prepare` - in the current session and transaction, rows undecoded.
+   * The same object each time; its members work destructured.
    *
    * @example
-   * const rows = await db.sql`SELECT author, count(*) AS posts FROM post WHERE created > ${since} GROUP BY author`;
+   * const { sql, all, list } = db.raw;
+   * const rows = await sql`SELECT * FROM post WHERE ${all(sql`created > ${since}`, sql`status IN ${list(statuses)}`)}`;
    */
-  sql<T = any>(strings: TemplateStringsArray, ...values: unknown[]): Connection.Sql<T> {
-    return new Statement<T>(this, strings, values);
+  get raw(): Connection.Raw {
+    return builders(this);
   }
 
-  /** A placeholder for `sql`, by its index from 0. */
+  /** A placeholder for `raw.sql`, by its index from 0. */
   protected param(_index: number){
     return "?";
   }
@@ -227,11 +260,18 @@ class Statement<T> implements Connection.Sql<T> {
     return this.strings.reduce((text, string, i) => {
       const value = this.values[i - 1];
       const put = value instanceof Statement
-        ? value.render(params)
+        ? value.nest(this.connection, params)
         : this.connection["param"](params.push(value) - 1);
 
       return text + put + string;
     });
+  }
+
+  private nest(connection: Connection, params: unknown[]){
+    if (connection !== this.connection)
+      throw new Error("A raw SQL fragment can only nest in one from the same connection.");
+
+    return this.render(params);
   }
 
   private prepare(){
@@ -267,6 +307,36 @@ class Statement<T> implements Connection.Sql<T> {
   toString(){
     return String(this.prepare().statement);
   }
+}
+
+function builders(connection: Connection): Connection.Raw {
+  const fragment = <T = any>(strings: readonly string[], values: unknown[]) => new Statement<T>(connection, strings, values);
+
+  const join = (separator: string, none: string) => (...conditions: Connection.Condition[]) => {
+    const kept = conditions.filter(Boolean);
+
+    for (const part of kept)
+      if (!(part instanceof Statement))
+        throw new TypeError(`all and any take sql fragments - got ${typeof part}.`);
+
+    return kept.length
+      ? fragment(["(", ...kept.slice(1).map(() => ` ${separator} `), ")"], kept)
+      : fragment([none], []);
+  };
+
+  return {
+    sql: (strings, ...values) => fragment(strings, values),
+    all: join("AND", "TRUE"),
+    any: join("OR", "FALSE"),
+    list(values){
+      if (!Array.isArray(values))
+        throw new TypeError("list takes an array.");
+
+      return values.length
+        ? fragment(["(", ...values.slice(1).map(() => ", "), ")"], values)
+        : fragment(["(SELECT NULL WHERE FALSE)"], []);
+    }
+  };
 }
 
 function check(field: Field, value: unknown, compare?: boolean){

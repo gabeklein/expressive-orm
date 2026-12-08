@@ -87,24 +87,32 @@ function hosted(db: Binding): Engine {
 
 ### Raw SQL
 
-`db.sql` runs a statement `Query` can't express, like a report over window functions - destructure it once and use it as a tag. Each interpolated value binds as a parameter in the dialect's placeholders - `?` on SQLite, `$1` on Postgres - so the same template runs on either, and a value never splices into the text. It runs where the connection's own statements run: inside `db.session(fn, engine)` on that engine, inside `db.transaction(fn)` in that transaction.
+`db.raw` holds builders for a statement `Query` can't express, like a report over window functions - `sql`, `all`, `any` and `list`. Destructure them once; each works on its own. Every value binds as a parameter in the dialect's placeholders - `?` on SQLite, `$1` on Postgres - so the same query runs on either, and a value never splices into the text. A statement runs where the connection's own statements run: inside `db.session(fn, engine)` on that engine, inside `db.transaction(fn)` in that transaction.
 
 ```ts
-const { sql } = db;
-const since = new Date(Date.now() - 86400000);
-const posts = await sql<{ author: string, posts: number }>`
-  SELECT author, count(*) AS posts FROM post WHERE created > ${since} GROUP BY author
+const { sql, all, any, list } = db.raw;
+
+const posts = await sql<{ id: number, title: string }>`
+  SELECT id, title FROM post
+  WHERE ${all(
+    sql`deleted IS NULL`,
+    statuses.length && sql`status IN ${list(statuses)}`,
+    since && sql`created >= ${since}`,
+    term && any(sql`title LIKE ${`%${term}%`}`, sql`body LIKE ${`%${term}%`}`)
+  )}
+  ORDER BY created DESC
+  ${limit ? sql`LIMIT ${limit}` : sql``}
 `;
 
-const drafts = (only: boolean) => only ? sql`AND draft = ${true}` : sql``;
-const changed = await sql`DELETE FROM post WHERE created < ${since} ${drafts(true)}`.run();
+const changed = await sql`DELETE FROM post WHERE created < ${cutoff}`.run();
 ```
 
-- `sql` is a method, bound like any Model's, so it destructures. The package's own `sql` export is the datatype vocabulary - in a module that declares entities too, keep the tag as `db.sql` or rename it on destructure.
-- Awaiting resolves the rows as the engine returns them - column names as written, values undecoded. `.run()` resolves the rows changed instead; on SQLite a write returns no rows unless it has `RETURNING`.
-- A nested `sql` renders in place, its values bound in order - build optional clauses from fragments, with `` sql`` `` for none.
-- On SQLite, a Date binds in the connection's `timestamps` storage, a boolean as 0 or 1, any other object as JSON text.
-- A failure rejects with `Error running SQL: <message>` and the statement; `String(statement)` is the statement, formatted.
+- `sql` - the tag. A value is one parameter, an array or object included - JSON text on SQLite, the driver's own encoding on Postgres. A nested fragment renders in place, its values bound in order; `` sql`` `` is an empty one. A fragment from another connection throws.
+- `all(...)` / `any(...)` - fragments joined with AND / OR, in parentheses. `false`, `null`, `undefined`, `0` and `''` are skipped, so `` cond && sql`...` `` reads as optional. None left renders `TRUE` for `all`, `FALSE` for `any`. Anything else - a plain string included - throws; write fixed conditions as fragments.
+- `list(values)` - an `IN` operand list, `(?, ?, ?)`. An empty list renders an empty subquery, so `IN` matches nothing and `NOT IN` everything. Use it only for `IN` - a bare array stays one value. One parameter per value counts against the host's limit.
+- Awaiting a fragment resolves the rows as the engine returns them - column names as written, values undecoded. `.run()` resolves the rows changed instead; on SQLite a write returns no rows unless it has `RETURNING`.
+- On SQLite, a Date binds in the connection's `timestamps` storage, a boolean as 0 or 1.
+- A failure rejects with `Error running SQL: <message>` and the statement; `String(fragment)` is the statement, formatted.
 - `db.prepare(text)` takes rendered SQL in the dialect's own placeholders, as `sql` does underneath - `.all(params)` and `.run(params)`.
 
 ## Sync
@@ -168,7 +176,7 @@ class Product extends Type {
 
 ## SQL drivers
 
-`Connection` from `@expressive/sql` implements orm's floor over `Query`. A dialect extends it and supplies `schema`, `prepare(from)` (a builder rendered with a `Generator` subclass, or raw SQL text as given), `sync(fix?, force?)` and `plan(force?)`; a protected `transact(fn)` enables `transaction(fn)`, and a protected `param(index)` - `?` unless overridden - gives `sql` its placeholders.
+`Connection` from `@expressive/sql` implements orm's floor over `Query`. A dialect extends it and supplies `schema`, `prepare(from)` (a builder rendered with a `Generator` subclass, or raw SQL text as given), `sync(fix?, force?)` and `plan(force?)`; a protected `transact(fn)` enables `transaction(fn)`, and a protected `param(index)` - `?` unless overridden - gives `raw.sql` its placeholders.
 
 `Generator` renders a `Query` builder as SQL; `String(generator)` is the statement. A dialect overrides its protected hooks - `literal`, `insertWith`, `table`, `now` and `param` among them, each documented on `Generator`.
 
