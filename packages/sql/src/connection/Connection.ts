@@ -94,10 +94,10 @@ declare namespace Connection {
     V extends Date ? Date :
     V;
 
-  /** The row a shape of fragments selects. */
+  /** The row a shape of fragments selects - expanded, so editors show its columns. */
   type Row<S extends Record<string, Fragment>> = {
     -readonly [K in keyof S]: S[K] extends Value<infer V> ? Plain<Nullable<V>> : unknown;
-  };
+  } & {};
 
   /**
    * Builders for raw SQL on one connection, in its dialect.
