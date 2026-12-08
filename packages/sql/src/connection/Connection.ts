@@ -74,9 +74,12 @@ declare namespace Connection {
     (strings: TemplateStringsArray, ...values: unknown[]): Statement<R[]>;
   }
 
+  /** A column's value in a raw row - NULL reads as `null`, not the field's `undefined`. */
+  type Nullable<V> = undefined extends V ? Exclude<V, undefined> | null : V;
+
   /** The row a shape of fragments selects. */
   type Row<S extends Record<string, Fragment>> = {
-    -readonly [K in keyof S]: S[K] extends Value<infer V> ? V : unknown;
+    -readonly [K in keyof S]: S[K] extends Value<infer V> ? Nullable<V> : unknown;
   };
 
   /**
@@ -134,7 +137,7 @@ declare namespace Connection {
     /**
      * A tag running `SELECT <list>` and then the template - `expression AS "key"` per entry.
      *
-     * A `table` column entry reads back decoded through its field and typed by it, NULL as `undefined`.
+     * A `table` column entry reads back read as its entity reads it and typed by it - a relation as its key, NULL as `null`.
      * `sql<T>` is typed `T`; anything else is as the engine returns it. An empty shape throws.
      *
      * @example
@@ -525,14 +528,23 @@ class Statement<R> implements Connection.Statement<R> {
       return await statement.run(params) as R;
 
     const rows = await statement.all(params);
-    const connection = this.body["connection"];
 
     if (this.fields.size)
       for (const row of rows)
         for (const [key, field] of this.fields)
-          row[key] = row[key] == null ? undefined : connection._decode(field, row[key]);
+          row[key] = await this.read(field, row[key]);
 
     return rows as R;
+  }
+
+  /** A column's value as an entity reads it - a relation as its key, NULL as `null`. */
+  private read(field: Field, value: unknown){
+    if (value == null)
+      return null;
+
+    const decoded = this.body["connection"]._decode(field, value);
+
+    return field.reference ? decoded : field.get(decoded);
   }
 
   catch<E = never>(onRejected?: ((reason: any) => E | PromiseLike<E>) | null){

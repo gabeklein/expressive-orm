@@ -2896,13 +2896,35 @@ describe("raw table, select and returning", () => {
       JOIN ${author} ON ${author.id} = ${article.author}
       ORDER BY ${article.title}`;
 
-    rows satisfies { title: string, published: Date | undefined, draft: boolean, author: Author["id"], writer: string, count: unknown }[];
+    rows satisfies { title: string, published: Date | null, draft: boolean, author: Author["id"], writer: string, count: unknown }[];
 
     expect(rows).toEqual([
       { title: "One", published: new Date("2026-01-02T03:04:05.000Z"), draft: false, author: 1, writer: "ANN", count: 2 },
-      { title: "Two", published: undefined, draft: true, author: 1, writer: "ANN", count: 2 }
+      { title: "Two", published: null, draft: true, author: 1, writer: "ANN", count: 2 }
     ]);
     expect(flat(select({ title: article.title })`FROM ${article}`)).toBe('SELECT "a"."title" AS "title" FROM "article" AS "a"');
+  })
+
+  it("will read a column as its entity does", async () => {
+    class Event extends Type {
+      day = date({ datatype: "date" });
+      tags = json<string[]>();
+    }
+
+    const db = await TestConnection.new([Event]);
+    const { table, select } = db.raw;
+
+    await Event.new({ day: new Date(2026, 0, 5), tags: ["a"] });
+
+    const event = table(Event);
+    const query = select({ day: event.day, tags: event.tags });
+    const [row] = await query`FROM ${event}`;
+    const [entity] = await Event.query();
+
+    row satisfies { day: Date, tags: string[] };
+
+    expect(row).toEqual({ day: entity.day, tags: ["a"] });
+    expect(row.day).toEqual(new Date(2026, 0, 5));
   })
 
   it("will return rows a write changed, decoded, under any alias", async () => {
