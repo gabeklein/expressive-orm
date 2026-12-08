@@ -64,10 +64,19 @@ declare namespace Connection {
    * An entity's table from `raw.table` - interpolated, `table AS alias`.
    *
    * Each stored property is its column, a relation its key. A composite key throws when read.
+   * With `O` true - an outer join's table - every column may read NULL.
    */
-  type Ref<T extends Type> = {
-    readonly [K in keyof Type.Columns<T>]-?: Value<Type.Columns<T>[K]>;
+  type Ref<T extends Type, O extends boolean = false> = {
+    readonly [K in keyof Type.Columns<T>]-?: Value<O extends true ? Type.Columns<T>[K] | undefined : Type.Columns<T>[K]>;
   };
+
+  /** How `raw.table` names and reads a table. */
+  interface TableOptions<O extends boolean = boolean> {
+    /** The alias it renders under - by default, the class's first letter. */
+    alias?: string;
+    /** Whether its columns may read NULL though the fields say otherwise - true for the far side of an outer join. */
+    optional?: O;
+  }
 
   /** A tag from `select` or `returning` - runs a statement around its list, resolving rows of type `R`. */
   interface Selection<R = any> {
@@ -77,9 +86,17 @@ declare namespace Connection {
   /** A column's value in a raw row - NULL reads as `null`, not the field's `undefined`. */
   type Nullable<V> = undefined extends V ? Exclude<V, undefined> | null : V;
 
+  /** A value without the orm's type brands - `Optional`, `Fixed` - as a row holds it. A literal union keeps them. */
+  type Plain<V> =
+    V extends string ? string extends V ? string : V :
+    V extends number ? number extends V ? number : V :
+    V extends boolean ? boolean :
+    V extends Date ? Date :
+    V;
+
   /** The row a shape of fragments selects. */
   type Row<S extends Record<string, Fragment>> = {
-    -readonly [K in keyof S]: S[K] extends Value<infer V> ? Nullable<V> : unknown;
+    -readonly [K in keyof S]: S[K] extends Value<infer V> ? Plain<Nullable<V>> : unknown;
   };
 
   /**
@@ -131,13 +148,17 @@ declare namespace Connection {
      *
      * A relation is its key column; a composite key throws when read. Two tables aliased alike in one statement throw.
      * Without `alias`, each statement names it by its class's first letter, lowercased - numbered from 2 where that's taken.
-     * Throws for a class this connection doesn't use.
+     * Throws for a class this connection doesn't use. `alias` may also come in options, with `optional` for an outer join.
+     *
+     * @example
+     * const status = table(Status, { optional: true }); // LEFT JOIN - its columns type as `| null`
      */
     table<T extends Type>(type: Type.Class<T>, alias?: string): Ref<T>;
+    table<T extends Type, O extends boolean = false>(type: Type.Class<T>, options: TableOptions<O>): Ref<T, O>;
     /**
      * A tag running `SELECT <list>` and then the template - `expression AS "key"` per entry.
      *
-     * A `table` column entry reads back read as its entity reads it and typed by it - a relation as its key, NULL as `null`.
+     * A `table` column entry reads back as its entity reads it and typed by it - a relation as its key, NULL as `null`.
      * `sql<T>` is typed `T`; anything else is as the engine returns it. An empty shape throws.
      *
      * @example
@@ -595,7 +616,9 @@ function builders(connection: Connection): Connection.Raw {
         ? piece(["(", ...values.slice(1).map(() => ", "), ")"], values)
         : piece(["(SELECT NULL WHERE FALSE)"], []);
     },
-    table(type: Query.Table, alias?: string){
+    table(type: Query.Table, options?: string | Connection.TableOptions){
+      const alias = typeof options == "object" ? options.alias : options;
+
       if (![...connection._types()].includes(type))
         throw new Error(`${type.name} is not used by this connection.`);
 

@@ -2,7 +2,7 @@ import { mkdtempSync, rmSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 
-import { describe, expect, it, vi } from 'vitest';
+import { describe, expect, expectTypeOf, it, vi } from 'vitest';
 
 import { asc, bool, date, desc, greaterThan, index, isIn, isLike, isNull, json, key, lessThan, notIn, notNull, now, num, one, orNull, Query, str, Type, uuid } from '@expressive/orm';
 import { Builder } from '@expressive/orm/driver';
@@ -2903,6 +2903,45 @@ describe("raw table, select and returning", () => {
       { title: "Two", published: null, draft: true, author: 1, writer: "ANN", count: 2 }
     ]);
     expect(flat(select({ title: article.title })`FROM ${article}`)).toBe('SELECT "a"."title" AS "title" FROM "article" AS "a"');
+  })
+
+  it("will type a column as a plain value", async () => {
+    const db = await setup();
+    const { table, select } = db.raw;
+    const article = table(Article);
+
+    const query = select({ id: article.id, title: article.title, published: article.published });
+    const [row] = await query`FROM ${article} ORDER BY ${article.id}`;
+
+    expectTypeOf(row.id).toEqualTypeOf<string | number>();
+    expectTypeOf(row.title).toEqualTypeOf<string>();
+    expectTypeOf(row.published).toEqualTypeOf<Date | null>();
+    expect(row).toEqual({ id: 1, title: "One", published: new Date("2026-01-02T03:04:05.000Z") });
+  })
+
+  it("will type an outer join's columns as nullable", async () => {
+    const db = await setup();
+    const { table, select } = db.raw;
+    const author = table(Author);
+    const article = table(Article, { optional: true });
+
+    await Author.new({ name: "Bob" });
+
+    const query = select({ name: author.name, title: article.title, draft: article.draft });
+    const rows = await query`
+      FROM ${author}
+      LEFT JOIN ${article} ON ${article.author} = ${author.id}
+      ORDER BY ${author.name}, ${article.title}`;
+
+    expectTypeOf(rows[0].name).toEqualTypeOf<string>();
+    expectTypeOf(rows[0].title).toEqualTypeOf<string | null>();
+    expectTypeOf(rows[0].draft).toEqualTypeOf<boolean | null>();
+    expect(rows).toEqual([
+      { name: "Ann", title: "One", draft: false },
+      { name: "Ann", title: "Two", draft: true },
+      { name: "Bob", title: null, draft: null }
+    ]);
+    expect(String(table(Article, { alias: "x" }).title)).toBe('"x"."title"');
   })
 
   it("will read a column as its entity does", async () => {
