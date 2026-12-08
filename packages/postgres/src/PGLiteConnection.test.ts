@@ -33,15 +33,58 @@ describe("raw", () => {
       author = str();
     }
 
-    const { sql, all, any, list } = (await TestConnection.new([Post])).raw;
+    const { run, get, sql, all, any, list } = (await TestConnection.new([Post])).raw;
 
-    expect(await sql`INSERT INTO post (author) VALUES (${"ann"}), (${"bob"})`.run()).toBe(2);
+    expect(await run`INSERT INTO post (author) VALUES (${"ann"}), (${"bob"})`).toBe(2);
 
-    const query = sql`SELECT author FROM post WHERE ${all(sql`author <> ${"zed"}`, any(sql`author IN ${list(["bob", "cat"])}`))}`;
+    const query = get`
+      SELECT author FROM post
+      WHERE ${all(sql`author <> ${"zed"}`, any(sql`author IN ${list(["bob", "cat"])}`))}`;
 
     expect(await query).toEqual([{ author: "bob" }]);
     expect(String(query).replace(/\s+/g, " ")).toContain("( author <> $1 AND (author IN ($2, $3)) )");
-    expect(await sql`SELECT author FROM post WHERE ${all()} AND author NOT IN ${list([])} AND NOT ${any()}`).toHaveLength(2);
+    expect(await get`SELECT author FROM post WHERE ${all()} AND author NOT IN ${list([])} AND NOT ${any()}`).toHaveLength(2);
+  })
+})
+
+describe("raw table, select and returning", () => {
+  it("will select and return decoded rows", async () => {
+    class Author extends Type {
+      name = str();
+    }
+
+    class Article extends Type {
+      title = str();
+      author = one(Author);
+      published = date(orNull);
+    }
+
+    const db = await TestConnection.new([Author, Article]);
+    const { table, select, returning } = db.raw;
+    const ann = await Author.new({ name: "Ann" });
+
+    await Article.new({ title: "One", author: ann, published: new Date("2026-01-02T03:04:05.000Z") });
+
+    const article = table(Article);
+    const author = table(Author);
+    const query = select({ title: article.title, published: article.published, writer: author.name });
+
+    expect(await query`
+      FROM ${article}
+      JOIN ${author} ON ${article.author} = ${author.id}
+      WHERE ${article.title} = ${"One"}`
+    ).toEqual([
+      { title: "One", published: new Date("2026-01-02T03:04:05.000Z"), writer: "Ann" }
+    ]);
+
+    const update = returning({ title: article.title, published: article.published });
+
+    expect(await update`
+      UPDATE ${article}
+      SET title = ${"Uno"}
+      WHERE ${article.title} = ${"One"}`
+    ).toEqual([{ title: "Uno", published: new Date("2026-01-02T03:04:05.000Z") }]);
+    expect(String(update`DELETE FROM ${article}`).replace(/\s+/g, " ")).toContain('RETURNING "a"."title" AS "title"');
   })
 })
 
