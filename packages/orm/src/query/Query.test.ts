@@ -325,8 +325,7 @@ describe("where", () => {
       const item = where(Item);
 
       where(item.number).over(1);
-      where(2);
-      this.offset = 1;
+      where(2, 1);
 
       return item.number;
     });
@@ -1625,6 +1624,31 @@ describe("template", () => {
       where \`foo.last = null\` or \`foo.last = \`upper(foo.first)\`\`
       where foo.first = \`lower(true)\`
       select count"
+    `);
+  })
+
+  it("will join on a template against another table's column", async () => {
+    await ready;
+
+    class Pet extends Foo {
+      static table = "pet";
+    }
+
+    const query = Query((where, fn) => {
+      const foo = where(Foo);
+      const pet = where(Pet, true);
+
+      where(pet.first).equal(fn`(SELECT ${fn`${foo.first}`})`);
+      where(pet.last).equal(fn`upper(${pet.first})`);
+
+      return pet.color;
+    });
+
+    expect(String(query)).toMatchInlineSnapshot(`
+      "from foo
+      left join pet on pet.first = \`(SELECT \`foo.first\`)\`
+      where pet.last = \`upper(pet.first)\`
+      select pet.color"
     `);
   })
 

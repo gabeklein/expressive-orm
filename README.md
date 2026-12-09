@@ -501,6 +501,7 @@ const titles = await Query(where => {
 - `where(...conditions)` groups them with `or`; a group inside a group alternates to `and`.
 - Comparisons: `equal`, `not`, `over`, `under` (`true` for or-equal), `in`.
 - A `one()` relation joins on access: inner when required, left when nullable. `where(Other)` joins another table, `where(Other, true)` left joins it.
+- `where(limit, offset?)` limits the rows, skipping `offset` first.
 - `query.one()` resolves the first row, `query.one(true)` throws without one.
 - `where(table).match({ kind, file })` adds an `equal` per key.
 - `sql.now` renders as the database's current time, matching the column it meets.
@@ -561,6 +562,19 @@ const rows = await Query((where, sql) => {
   where`${user.name} LIKE ${"G%"}`;
 
   return { name: user.name, initial: sql<string>`upper(substr(${user.name}, 1, 1))` };
+});
+```
+
+A comparison against a template naming another table's column joins on it, as a comparison against that column would - so a left join can follow a subquery, such as each author's latest post:
+
+```ts
+const latest = await Query((where, sql) => {
+  const author = where(Author);
+  const post = where(Post, true);
+
+  where(post.id).equal(sql`(SELECT max(id) FROM post WHERE author_id = ${author.id})`);
+
+  return { name: author.name, latest: post.title };
 });
 ```
 

@@ -248,7 +248,7 @@ const titles = await Query(where => {
 
   where(post.author.name).equal("Gabe");
   where(post.title).asc();
-  where(10);   // limit
+  where(10);   // limit - where(10, 20) skips 20 first
 
   return { title: post.title, by: post.author.name };
 });
@@ -273,7 +273,7 @@ const admins = User.query((user, where) => { where(user.admin).equal(true) });
 - Return a column for its values, an object for rows of that shape, a table for its rows - frozen.
 - `where(a, b)` groups conditions with `or`; a group inside a group alternates to `and`.
 - Comparisons - `equal`, `not`, `over`, `under` (`true` for or-equal), `in`. `where(table).match({ ... })` adds an `equal` per key.
-- A `one()` relation joins on access - inner when required, left when nullable. `where(Other)` adds a table and needs a condition against another table's column - `where(other.email).equal(user.email)` - else on SQL the query throws `Table other has no joins.` `where(Other, true)` left joins.
+- A `one()` relation joins on access - inner when required, left when nullable. `where(Other)` adds a table and needs a condition against another table's column - `where(other.email).equal(user.email)` - else on SQL the query throws `Table other has no joins.` `where(Other, true)` left joins. A comparison against a template naming another table's column joins too - `` where(last.id).equal(sql`(SELECT max(id) FROM comment WHERE post_id = ${post.id})`) ``.
 - `where(Class, a, b)` inserts several rows. `where(rows)` uses an array of objects as a table, to join against or insert from - add it after the entity tables.
 - A template's arguments are placeholders - compare with them, don't branch on them.
 - `query.one()` resolves the first row, `query.one(true)` throws without one.

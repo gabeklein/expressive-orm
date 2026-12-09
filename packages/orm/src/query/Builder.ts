@@ -384,6 +384,12 @@ class Builder {
     if (right === null && !left.nullable)
       throw new Error(`Column ${left} is not nullable.`);
 
+    if (right instanceof QueryTemplate && refers(right, left.table!)){
+      const where = new Cond(left, op, right, true);
+      left.table!.joins.push(where);
+      return where;
+    }
+
     if (right instanceof Field || right instanceof DataField){
       const where = new Cond(left, op, right, true);
 
@@ -558,6 +564,13 @@ function decode(builder: Builder, select: unknown, value: unknown, raw: Record<s
   return select instanceof Field ? builder.decode(select, value, raw) :
     select instanceof Parameter ? select.digest(value) :
     value;
+}
+
+function refers(template: QueryTemplate, table: Builder.ITable): boolean {
+  return template.values.some(value => (
+    value instanceof QueryTemplate ? refers(value, table) :
+    value instanceof Field && value.table !== table
+  ));
 }
 
 function condition({ left, op, right }: Cond){

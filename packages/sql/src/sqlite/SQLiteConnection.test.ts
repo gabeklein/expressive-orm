@@ -333,6 +333,41 @@ describe("select", () => {
   })
 })
 
+describe("template join", () => {
+  class Basket extends Type {
+    label = str();
+  }
+
+  class Step extends Type {
+    basket = one(Basket);
+    state = str();
+  }
+
+  it("will left join the latest row by a subquery, with an offset", async () => {
+    await TestConnection.new([Basket, Step]);
+
+    const [a, b] = [await Basket.insert({ label: "a" }), await Basket.insert({ label: "b" })];
+
+    await Basket.insert({ label: "c" });
+    await Step.insert({ basket: a, state: "new" });
+    await Step.insert({ basket: a, state: "paid" });
+    await Step.insert({ basket: b, state: "new" });
+
+    const rows = await Query((where, sql) => {
+      const basket = where(Basket);
+      const latest = where(Step, true);
+
+      where(latest.id).equal(sql`(SELECT id FROM step WHERE basket_id = ${basket.id} ORDER BY id DESC LIMIT 1)`);
+      where(basket.id).asc();
+      where(2, 1);
+
+      return { label: basket.label, state: latest.state };
+    });
+
+    expect(rows).toEqual([{ label: "b", state: "new" }, { label: "c" }]);
+  })
+})
+
 describe("template", () => {
   class Foo extends Type {
     first = str();

@@ -88,8 +88,8 @@ declare namespace Query {
    * What a call does depends on what it is given.
    */
   interface Where {
-    /** Limit the rows selected. */
-    (limit: number): void;
+    /** Limit the rows selected, skipping `offset` rows first. */
+    (limit: number, offset?: number): void;
     /**
      * Add raw SQL as a condition, in parentheses - group it like any other with `where(a, b)`.
      *
@@ -256,6 +256,7 @@ function Query(factory: Query.Function<unknown> | Query.Factory<unknown, any[]>)
 
     if (typeof arg1 == "number"){
       builder.limit = arg1;
+      builder.offset = rest[0];
       return;
     }
 

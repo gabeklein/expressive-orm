@@ -573,6 +573,40 @@ describe("join", () => {
     rating = num();
   }
 
+  it("will join on a template against another table's column", async () => {
+    const query = Query((where, sql) => {
+      const foo = where(Foo);
+      const bar = where(Bar, true);
+      const baz = where(Baz);
+
+      where(bar.name).equal(sql`(SELECT name FROM bar WHERE color = ${sql`${foo.color}`} LIMIT 1)`);
+      where(baz.rating).equal(sql`${foo.name} + 1`);
+      where(foo.color).equal(sql`lower(${foo.name})`);
+
+      return bar.name;
+    });
+
+    expect(String(query)).toMatchInlineSnapshot(`
+      "SELECT
+        bar.name
+      FROM
+        foo
+        LEFT JOIN bar ON bar.name = (
+          SELECT
+            name
+          FROM
+            bar
+          WHERE
+            color = foo.color
+          LIMIT
+            1
+        )
+        INNER JOIN baz ON baz.rating = foo.name + 1
+      WHERE
+        foo.color = LOWER(foo.name)"
+    `);
+  })
+
   it("will join using function", async () => {
     const query = Query(where => {
       const foo = where(Foo);
