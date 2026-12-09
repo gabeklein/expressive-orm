@@ -197,11 +197,6 @@ export class SQLiteConnection extends Connection {
     };
   }
 
-  /** SQLite's `RETURNING` can't name a table's alias - its entries name the table instead. */
-  protected column(column: string, alias: string, table: string, returning: boolean){
-    return returning ? `${table}.${column}` : super.column(column, alias, table, returning);
-  }
-
   protected async transact<T>(fn: () => Promise<T>): Promise<T> {
     const db = await this.db();
     const session = this._journal()!.session = await db.transaction?.();
