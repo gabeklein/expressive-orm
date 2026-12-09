@@ -384,6 +384,12 @@ class Builder {
     if (right === null && !left.nullable)
       throw new Error(`Column ${left} is not nullable.`);
 
+    if (right instanceof QueryTemplate && refers(right, left.table!)){
+      const where = new Cond(left, op, right, true);
+      left.table!.joins.push(where);
+      return where;
+    }
+
     if (right instanceof Field || right instanceof DataField){
       const where = new Cond(left, op, right, true);
 
@@ -449,8 +455,7 @@ class Builder {
         const target = into(path);
         const value = raw[column];
 
-        if (value !== undefined)
-          target[property] = value === null ? undefined : decode(this, select, value, raw);
+        target[property] = value == null ? null : decode(this, select, value, raw);
       }
 
       for (const [use, table] of nested) {
@@ -469,7 +474,9 @@ class Builder {
       return freeze(values);
     }
 
-    return decode(this, returns, values(raw)[0], raw);
+    const [value] = values(raw);
+
+    return value == null ? null : decode(this, returns, value, raw);
   }
 
   /** An outline of the query, for a connection without SQL. */
@@ -560,6 +567,13 @@ function decode(builder: Builder, select: unknown, value: unknown, raw: Record<s
     value;
 }
 
+function refers(template: QueryTemplate, table: Builder.ITable): boolean {
+  return template.values.some(value => (
+    value instanceof QueryTemplate ? refers(value, table) :
+    value instanceof Field && value.table !== table
+  ));
+}
+
 function condition({ left, op, right }: Cond){
   return `${left} ${op} ${render(right)}`;
 }
@@ -567,6 +581,9 @@ function condition({ left, op, right }: Cond){
 function expression(item: Expression, or: boolean): string {
   if (item instanceof Cond)
     return condition(item);
+
+  if (item instanceof QueryTemplate)
+    return String(item);
 
   return Array.from(item.children, child => (
     child instanceof Group && child.size > 1

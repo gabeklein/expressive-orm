@@ -254,7 +254,7 @@ describe("prepare", () => {
 
     const query = Query((where, fn) => {
       const user = where(User);
-      where(user.name).equal(fn(`upper('gabe')`) as any);
+      where(user.name).equal(fn`upper('gabe')`);
     });
 
     await expect(query).rejects.toThrow("Query templates are not supported by this connection.");

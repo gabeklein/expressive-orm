@@ -573,6 +573,40 @@ describe("join", () => {
     rating = num();
   }
 
+  it("will join on a template against another table's column", async () => {
+    const query = Query((where, sql) => {
+      const foo = where(Foo);
+      const bar = where(Bar, true);
+      const baz = where(Baz);
+
+      where(bar.name).equal(sql`(SELECT name FROM bar WHERE color = ${sql`${foo.color}`} LIMIT 1)`);
+      where(baz.rating).equal(sql`${foo.name} + 1`);
+      where(foo.color).equal(sql`lower(${foo.name})`);
+
+      return bar.name;
+    });
+
+    expect(String(query)).toMatchInlineSnapshot(`
+      "SELECT
+        bar.name
+      FROM
+        foo
+        LEFT JOIN bar ON bar.name = (
+          SELECT
+            name
+          FROM
+            bar
+          WHERE
+            color = foo.color
+          LIMIT
+            1
+        )
+        INNER JOIN baz ON baz.rating = foo.name + 1
+      WHERE
+        foo.color = LOWER(foo.name)"
+    `);
+  })
+
   it("will join using function", async () => {
     const query = Query(where => {
       const foo = where(Foo);
@@ -877,9 +911,9 @@ describe("computed", () => {
         const { number } = where(Item);
 
         return {
-          a: fn(`${number} * (${number} + 5)`),
-          b: fn(`${number} * 5 + ${number}`),
-          c: fn(`-(${number} + 100)`)
+          a: fn`${number} * (${number} + 5)`,
+          b: fn`${number} * 5 + ${number}`,
+          c: fn`-(${number} + ${100})`
         }
       });
 
@@ -893,17 +927,50 @@ describe("computed", () => {
       `);
     });
 
-    // it("will filter", async () => {
-    //   const results = Query((where) => {
-    //     const { number } = where(Item);
+    it("will filter", async () => {
+      const results = Query((where, fn) => {
+        const { number } = where(Item);
 
-    //     where(`${number} * (${number} + 5)`).over(5);
-    //     where(`${number} * 5 + ${number}`).under(5);
-    //     where(`-(${number} + 100)`).under(-100);
-    //   });
+        where`${number} * 2 > ${5} OR ${number} IS ${null}`;
+        where(where`${number} = ${"it's"}`, where`${number} = ${fn`abs(${number})`}`);
+        where(number).over(fn`${number} - ${true}`);
+      });
 
-    //   expect(String(results)).toMatchInlineSnapshot();
-    // });
+      expect(String(results)).toMatchInlineSnapshot(`
+        "SELECT
+          COUNT(*)
+        FROM
+          item
+        WHERE
+          (
+            item.number * 2 > 5
+            OR item.number IS NULL
+          )
+          AND (
+            (item.number = 'it''s')
+            OR (item.number = ABS(item.number))
+          )
+          AND item.number > item.number - TRUE"
+      `);
+    });
+
+    it("will update", async () => {
+      const results = Query((where, fn) => {
+        const item = where(Item);
+
+        where(item.number).equal(1);
+        where(item).update({ number: fn`${item.number} + ${undefined}` });
+      });
+
+      expect(String(results)).toMatchInlineSnapshot(`
+        "UPDATE
+          item
+        SET
+          number = item.number + NULL
+        WHERE
+          item.number = 1"
+      `);
+    });
   })
 })
 

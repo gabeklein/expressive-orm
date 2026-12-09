@@ -248,7 +248,7 @@ const titles = await Query(where => {
 
   where(post.author.name).equal("Gabe");
   where(post.title).asc();
-  where(10);   // limit
+  where(10);   // limit - where(10, 20) skips 20 first
 
   return { title: post.title, by: post.author.name };
 });
@@ -270,15 +270,16 @@ const byName = Query(where => (name: string) => {   // template, built once
 const admins = User.query((user, where) => { where(user.admin).equal(true) });
 ```
 
-- Return a column for its values, an object for rows of that shape, a table for its rows - frozen.
+- Return a column for its values, an object for rows of that shape, a table for its rows - frozen. A selected column or expression reads NULL, or a missing left join, as `null` and is typed `| null`; a selected table missing from a left join is `undefined`.
 - `where(a, b)` groups conditions with `or`; a group inside a group alternates to `and`.
 - Comparisons - `equal`, `not`, `over`, `under` (`true` for or-equal), `in`. `where(table).match({ ... })` adds an `equal` per key.
-- A `one()` relation joins on access - inner when required, left when nullable. `where(Other)` adds a table and needs a condition against another table's column - `where(other.email).equal(user.email)` - else on SQL the query throws `Table other has no joins.` `where(Other, true)` left joins.
+- A `one()` relation joins on access - inner when required, left when nullable. `where(Other)` adds a table and needs a condition against another table's column - `where(other.email).equal(user.email)` - else on SQL the query throws `Table other has no joins.` `where(Other, true)` left joins. A comparison against a template naming another table's column joins too - `` where(last.id).equal(sql`(SELECT max(id) FROM comment WHERE post_id = ${post.id})`) ``.
 - `where(Class, a, b)` inserts several rows. `where(rows)` uses an array of objects as a table, to join against or insert from - add it after the entity tables.
 - A template's arguments are placeholders - compare with them, don't branch on them.
 - `query.one()` resolves the first row, `query.one(true)` throws without one.
 - A write resolves the rows affected. A query returning nothing and writing nothing resolves the count. A query runs when awaited, once per `then`.
-- A second callback argument holds math (`add`, `sub`, `mul`, `div`, `mod`, `neg`, `pos`) and `bit`; a template string embeds raw SQL (not on `Memory`).
+- A second callback argument holds math (`add`, `sub`, `mul`, `div`, `mod`, `neg`, `pos`) and `bit`.
+- Raw SQL is a tagged template (not on `Memory`). `` where`${user.name} LIKE ${"G%"}` `` adds a condition, in parentheses, groupable with `where(a, b)`. The second argument as a tag, `` sql`upper(${user.name})` ``, is a value - select it, compare against it, assign it in `update`. Columns render qualified; strings, numbers, booleans and `null` render as escaped literals; anything else throws - compare a Date through its column. `` sql<T>`...` `` types a selected value; it is `any` otherwise.
 - `String(query)` is the SQL, or the query's intent without one.
 
 ## Transactions

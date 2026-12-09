@@ -51,7 +51,7 @@ describe("promise", () => {
   it("will catch a failure", async () => {
     const query = Query(where => {
       where(User);
-      where("raw");
+      where`raw`;
     });
 
     expect(await query.catch(error => error.message)).toMatch(/not supported/);
@@ -62,7 +62,7 @@ describe("promise", () => {
     const ok = Query(where => void where(User));
     const fail = Query(where => {
       where(User);
-      where("raw");
+      where`raw`;
     });
 
     await expect(ok.finally(() => done.push("ok"))).resolves.toBe(1);
@@ -325,8 +325,7 @@ describe("where", () => {
       const item = where(Item);
 
       where(item.number).over(1);
-      where(2);
-      this.offset = 1;
+      where(2, 1);
 
       return item.number;
     });
@@ -694,9 +693,9 @@ describe("join", () => {
         bazRating: baz.rating"
     `);
     await expect(query).resolves.toEqual([
-      { fooValue: "Danny", barValue: "x" },
+      { fooValue: "Danny", barValue: "x", bazRating: null },
       { fooValue: "Gabe", barValue: "y", bazRating: 70 },
-      { fooValue: "Bob", barValue: "z" }
+      { fooValue: "Bob", barValue: "z", bazRating: null }
     ]);
   })
 
@@ -875,7 +874,7 @@ describe("relations", () => {
         id: d.id
         label: c.label"
     `);
-    await expect(query).resolves.toEqual([{ id: 1, label: "hundred" }, { id: 2 }]);
+    await expect(query).resolves.toEqual([{ id: 1, label: "hundred" }, { id: 2, label: null }]);
   })
 
   it("will select a table in a projection as a row", async () => {
@@ -912,9 +911,9 @@ describe("relations", () => {
       return { nested: { id: d.id, c: d.c } };
     });
 
-    expect<Query.Selects<{ nested: { id: string | number, c: Type.Columns<C> | undefined } }>>(query);
+    expect<PromiseLike<{ nested: { id: string | number, c: Type.Columns<C> | undefined } }[]>>(query);
     // @ts-expect-error
-    expect<Query.Selects<{ nested: { id: string | number, c: Type.Columns<C> } }>>(query);
+    expect<PromiseLike<{ nested: { id: string | number, c: Type.Columns<C> } }[]>>(query);
     await expect(query).resolves.toEqual([
       { nested: { id: 1, c: { id: 1, value: 100, label: "hundred" } } },
       { nested: { id: 2, c: undefined } }
@@ -1331,7 +1330,7 @@ describe("computed", () => {
     `);
     await expect(query).resolves.toEqual([
       { add: 8, sub: 3, mul: 12, div: 3, mod: 2 },
-      { add: 12, sub: undefined, mul: 20, div: 5, mod: 2 }
+      { add: 12, sub: null, mul: 20, div: 5, mod: 2 }
     ]);
   })
 
@@ -1364,7 +1363,7 @@ describe("computed", () => {
     `);
     await expect(query).resolves.toEqual([
       { a: 66, b: 36, c: -106, d: -6, e: -3 },
-      { a: 150, b: 60, c: -110, d: -10, e: undefined }
+      { a: 150, b: 60, c: -110, d: -10, e: null }
     ]);
   })
 
@@ -1595,8 +1594,8 @@ describe("template", () => {
       const { first } = where(Foo);
 
       return {
-        a: fn(`upper(${first})`),
-        b: where(`lower(${first})`)
+        a: fn`upper(${first})`,
+        b: fn<string>`lower(${first})`
       };
     });
 
@@ -1607,6 +1606,88 @@ describe("template", () => {
         b: \`lower(foo.first)\`"
     `);
     await expect(query).rejects.toThrow("Query templates are not supported by this connection.");
+  })
+
+  it("will add raw conditions and group them", async () => {
+    await ready;
+    const query = Query((where, fn) => {
+      const { first, last } = where(Foo);
+
+      where`${first} <> ${"it's"}`;
+      where(where`${last} = ${null}`, where`${last} = ${fn`upper(${first})`}`);
+      where(first).equal(fn`lower(${true})`);
+    });
+
+    expect(String(query)).toMatchInlineSnapshot(`
+      "from foo
+      where \`foo.first <> "it's"\`
+      where \`foo.last = null\` or \`foo.last = \`upper(foo.first)\`\`
+      where foo.first = \`lower(true)\`
+      select count"
+    `);
+  })
+
+  it("will join on a template against another table's column", async () => {
+    await ready;
+
+    class Pet extends Foo {
+      static table = "pet";
+    }
+
+    const query = Query((where, fn) => {
+      const foo = where(Foo);
+      const pet = where(Pet, true);
+
+      where(pet.first).equal(fn`(SELECT ${fn`${foo.first}`})`);
+      where(pet.last).equal(fn`upper(${pet.first})`);
+
+      return { color: pet.color };
+    });
+
+    expect(String(query)).toMatchInlineSnapshot(`
+      "from foo
+      left join pet on pet.first = \`(SELECT \`foo.first\`)\`
+      where pet.last = \`upper(pet.first)\`
+      select
+        color: pet.color"
+    `);
+    expectTypeOf(query).resolves.toEqualTypeOf<{ color: string | null }[]>();
+  })
+
+  it("will resolve a template's parameters inside", async () => {
+    await ready;
+    const query = Query((where, fn) => (name: string) => {
+      const { first } = where(Foo);
+
+      where`${first} = ${name}`;
+
+      return fn<number>`length(${first})`;
+    });
+
+    expect(String(query("Ann"))).toMatchInlineSnapshot(`
+      "from foo
+      where \`foo.first = $0\`
+      select \`length(foo.first)\`"
+    `);
+  })
+
+  it("will not take what it can't render", async () => {
+    await ready;
+
+    expect(() => Query((where, fn) => {
+      where(Foo);
+      return fn`${new Date(0) as any}`;
+    })).toThrow("A query template takes columns, expressions and plain values - got");
+  })
+
+  it("will type a template by its argument", () => {
+    const query = Query((where, fn) => {
+      const { first } = where(Foo);
+
+      return { any: fn`${first}`, length: fn<number>`length(${first})` };
+    });
+
+    expectTypeOf(query).resolves.toEqualTypeOf<{ any: any, length: number }[]>();
   })
 })
 

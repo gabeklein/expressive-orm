@@ -2658,8 +2658,8 @@ describe("null", () => {
       return { n: row.n, s: row.s, row };
     });
 
-    expect(projected).toEqual({ n: undefined, s: undefined, row: { id: nulls.id, ...empty } });
-    await expect(Query(where => where(NullRow).n)).resolves.toEqual([undefined, undefined]);
+    expect(projected).toEqual({ n: null, s: null, row: { id: nulls.id, ...empty } });
+    await expect(Query(where => where(NullRow).n)).resolves.toEqual([null, null]);
   })
 
   it("will write null to clear each column", async () => {

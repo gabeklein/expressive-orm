@@ -497,10 +497,11 @@ const titles = await Query(where => {
 });
 ```
 
-- Return a column for its values, an object for rows of that shape, a table for its rows - frozen, a table as from `query` at any depth (`undefined` for a missing left join).
+- Return a column for its values, an object for rows of that shape, a table for its rows - frozen, a table as from `query` at any depth (`undefined` for a missing left join). A selected column or expression reads NULL, or a missing left join, as `null`.
 - `where(...conditions)` groups them with `or`; a group inside a group alternates to `and`.
 - Comparisons: `equal`, `not`, `over`, `under` (`true` for or-equal), `in`.
 - A `one()` relation joins on access: inner when required, left when nullable. `where(Other)` joins another table, `where(Other, true)` left joins it.
+- `where(limit, offset?)` limits the rows, skipping `offset` first.
 - `query.one()` resolves the first row, `query.one(true)` throws without one.
 - `where(table).match({ kind, file })` adds an `equal` per key.
 - `sql.now` renders as the database's current time, matching the column it meets.
@@ -550,9 +551,34 @@ const admins = User.query((user, where) => {
 console.log(String(admins));
 ```
 
-`String(query)` is the SQL the connection runs; without a connection, or on `Memory`, it lists the query's intent. A second callback argument holds math (`add`, `sub`, `mul`, `div`, `mod`, `neg`, `pos`) and `bit` operators; a template string, from `where` or that helper, embeds raw SQL. `Memory` runs everything but raw SQL.
+`String(query)` is the SQL the connection runs; without a connection, or on `Memory`, it lists the query's intent. A second callback argument holds math (`add`, `sub`, `mul`, `div`, `mod`, `neg`, `pos`) and `bit` operators. `Memory` runs everything but raw SQL.
 
-A statement `Query` can't express runs as raw SQL through the connection's `raw` builders - in the current session and transaction, like any other. Each value binds as a parameter in the dialect's placeholders. `run` resolves the rows changed, and `get` the rows as the engine returns them; `sql` builds a fragment to nest, `all` and `any` join optional conditions, and `list` renders an `IN` list. Optionally, `table` references an entity's table and columns, and `select` or `returning` names the output - its columns read back decoded and typed.
+Raw SQL goes inside a query as a tagged template. `` where`...` `` adds a condition, in parentheses, grouped by `where(a, b)` like any other; the second argument, used as a tag, is a value to select, compare against or assign. Columns render qualified and plain values as escaped literals; `` sql<T>`...` `` types a selected value, which is `any` otherwise.
+
+```ts
+const rows = await Query((where, sql) => {
+  const user = where(User);
+
+  where`${user.name} LIKE ${"G%"}`;
+
+  return { name: user.name, initial: sql<string>`upper(substr(${user.name}, 1, 1))` };
+});
+```
+
+A comparison against a template naming another table's column joins on it, as a comparison against that column would - so a left join can follow a subquery, such as each author's latest post:
+
+```ts
+const latest = await Query((where, sql) => {
+  const author = where(Author);
+  const post = where(Post, true);
+
+  where(post.id).equal(sql`(SELECT max(id) FROM post WHERE author_id = ${author.id})`);
+
+  return { name: author.name, latest: post.title };
+});
+```
+
+A statement `Query` can't express runs as raw SQL through the connection's `raw` builders - in the current session and transaction, like any other. Each value binds as a parameter in the dialect's placeholders. `run` resolves the rows changed, and `get` the rows as the engine returns them; `sql` builds a fragment to nest, `all` and `any` join optional conditions, and `list` renders an `IN` list.
 
 ```ts
 const { get, sql, all, list } = db.raw;

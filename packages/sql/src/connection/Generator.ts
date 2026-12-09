@@ -265,7 +265,10 @@ export class Generator {
       return this.escape(from.table.name + '.' + from.column);
 
     if(from instanceof QueryTemplate)
-      return from.from;
+      return from.strings.reduce((text, string, i) => {
+        const value = from.values[i - 1];
+        return text + (value == null ? "NULL" : this.value(value)) + string;
+      });
 
     if(from instanceof Computed)
       return this.computed(from);
@@ -353,6 +356,9 @@ export class Generator {
     const combine = (group: Expression, or?: boolean): string => {
       return Array
         .from(group.children, (cond, i) => {
+          if (cond instanceof QueryTemplate)
+            return `(${this.reference(cond)})`;
+
           if ("children" in cond) {
             const inner = combine(cond, !or);
             const first = or !== false && i === 0;
