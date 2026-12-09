@@ -270,7 +270,7 @@ const byName = Query(where => (name: string) => {   // template, built once
 const admins = User.query((user, where) => { where(user.admin).equal(true) });
 ```
 
-- Return a column for its values, an object for rows of that shape, a table for its rows - frozen.
+- Return a column for its values, an object for rows of that shape, a table for its rows - frozen. A selected column or expression reads NULL, or a missing left join, as `null` and is typed `| null`; a selected table missing from a left join is `undefined`.
 - `where(a, b)` groups conditions with `or`; a group inside a group alternates to `and`.
 - Comparisons - `equal`, `not`, `over`, `under` (`true` for or-equal), `in`. `where(table).match({ ... })` adds an `equal` per key.
 - A `one()` relation joins on access - inner when required, left when nullable. `where(Other)` adds a table and needs a condition against another table's column - `where(other.email).equal(user.email)` - else on SQL the query throws `Table other has no joins.` `where(Other, true)` left joins. A comparison against a template naming another table's column joins too - `` where(last.id).equal(sql`(SELECT max(id) FROM comment WHERE post_id = ${post.id})`) ``.

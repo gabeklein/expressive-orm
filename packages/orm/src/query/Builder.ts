@@ -455,8 +455,7 @@ class Builder {
         const target = into(path);
         const value = raw[column];
 
-        if (value !== undefined)
-          target[property] = value === null ? undefined : decode(this, select, value, raw);
+        target[property] = value == null ? null : decode(this, select, value, raw);
       }
 
       for (const [use, table] of nested) {
@@ -475,7 +474,9 @@ class Builder {
       return freeze(values);
     }
 
-    return decode(this, returns, values(raw)[0], raw);
+    const [value] = values(raw);
+
+    return value == null ? null : decode(this, returns, value, raw);
   }
 
   /** An outline of the query, for a connection without SQL. */

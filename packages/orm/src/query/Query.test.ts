@@ -693,9 +693,9 @@ describe("join", () => {
         bazRating: baz.rating"
     `);
     await expect(query).resolves.toEqual([
-      { fooValue: "Danny", barValue: "x" },
+      { fooValue: "Danny", barValue: "x", bazRating: null },
       { fooValue: "Gabe", barValue: "y", bazRating: 70 },
-      { fooValue: "Bob", barValue: "z" }
+      { fooValue: "Bob", barValue: "z", bazRating: null }
     ]);
   })
 
@@ -874,7 +874,7 @@ describe("relations", () => {
         id: d.id
         label: c.label"
     `);
-    await expect(query).resolves.toEqual([{ id: 1, label: "hundred" }, { id: 2 }]);
+    await expect(query).resolves.toEqual([{ id: 1, label: "hundred" }, { id: 2, label: null }]);
   })
 
   it("will select a table in a projection as a row", async () => {
@@ -911,9 +911,9 @@ describe("relations", () => {
       return { nested: { id: d.id, c: d.c } };
     });
 
-    expect<Query.Selects<{ nested: { id: string | number, c: Type.Columns<C> | undefined } }>>(query);
+    expect<PromiseLike<{ nested: { id: string | number, c: Type.Columns<C> | undefined } }[]>>(query);
     // @ts-expect-error
-    expect<Query.Selects<{ nested: { id: string | number, c: Type.Columns<C> } }>>(query);
+    expect<PromiseLike<{ nested: { id: string | number, c: Type.Columns<C> } }[]>>(query);
     await expect(query).resolves.toEqual([
       { nested: { id: 1, c: { id: 1, value: 100, label: "hundred" } } },
       { nested: { id: 2, c: undefined } }
@@ -1330,7 +1330,7 @@ describe("computed", () => {
     `);
     await expect(query).resolves.toEqual([
       { add: 8, sub: 3, mul: 12, div: 3, mod: 2 },
-      { add: 12, sub: undefined, mul: 20, div: 5, mod: 2 }
+      { add: 12, sub: null, mul: 20, div: 5, mod: 2 }
     ]);
   })
 
@@ -1363,7 +1363,7 @@ describe("computed", () => {
     `);
     await expect(query).resolves.toEqual([
       { a: 66, b: 36, c: -106, d: -6, e: -3 },
-      { a: 150, b: 60, c: -110, d: -10, e: undefined }
+      { a: 150, b: 60, c: -110, d: -10, e: null }
     ]);
   })
 
@@ -1641,15 +1641,17 @@ describe("template", () => {
       where(pet.first).equal(fn`(SELECT ${fn`${foo.first}`})`);
       where(pet.last).equal(fn`upper(${pet.first})`);
 
-      return pet.color;
+      return { color: pet.color };
     });
 
     expect(String(query)).toMatchInlineSnapshot(`
       "from foo
       left join pet on pet.first = \`(SELECT \`foo.first\`)\`
       where pet.last = \`upper(pet.first)\`
-      select pet.color"
+      select
+        color: pet.color"
     `);
+    expectTypeOf(query).resolves.toEqualTypeOf<{ color: string | null }[]>();
   })
 
   it("will resolve a template's parameters inside", async () => {

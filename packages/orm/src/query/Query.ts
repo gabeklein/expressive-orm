@@ -145,17 +145,21 @@ declare namespace Query {
 
   type TemplateSelects<T, A extends any[]> = (...args: A) => Selects<T>;
 
+  /** A selected value - `null` where the column is missing. */
   type Returns<T> =
-    T extends Field<infer V> ? V :
-    T extends Computed<infer V> ? V :
+    T extends undefined ? null :
+    T extends Field<infer V> ? Nullable<V> :
+    T extends Computed<infer V> ? Nullable<V> :
     T extends QueryTemplate<infer V> ? V :
     T extends { readonly [ENTITY]: infer U } ? Nested<T, U> :
-    T extends {} ? { [K in keyof T]: Returns<T[K]> } :
+    T extends {} ? { [K in keyof T]-?: Returns<T[K]> } :
     T;
 
   type Nested<T, U> =
     U extends Type ? T extends From<U> ? Type.Columns<U> : Type.Columns<U> | undefined :
     { [K in Exclude<keyof T, typeof ENTITY>]: Returns<T[K]> };
+
+  type Nullable<V> = undefined extends V ? Exclude<V, undefined> | null : V;
 
   type Row<T> =
     T extends { readonly [ENTITY]: infer U } ? U extends Type ? Type.Columns<U> : U :
