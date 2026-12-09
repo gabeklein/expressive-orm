@@ -278,7 +278,8 @@ const admins = User.query((user, where) => { where(user.admin).equal(true) });
 - A template's arguments are placeholders - compare with them, don't branch on them.
 - `query.one()` resolves the first row, `query.one(true)` throws without one.
 - A write resolves the rows affected. A query returning nothing and writing nothing resolves the count. A query runs when awaited, once per `then`.
-- A second callback argument holds math (`add`, `sub`, `mul`, `div`, `mod`, `neg`, `pos`) and `bit`; a template string embeds raw SQL (not on `Memory`).
+- A second callback argument holds math (`add`, `sub`, `mul`, `div`, `mod`, `neg`, `pos`) and `bit`.
+- Raw SQL is a tagged template (not on `Memory`). `` where`${user.name} LIKE ${"G%"}` `` adds a condition, in parentheses, groupable with `where(a, b)`. The second argument as a tag, `` sql`upper(${user.name})` ``, is a value - select it, compare against it, assign it in `update`. Columns render qualified; strings, numbers, booleans and `null` render as escaped literals; anything else throws - compare a Date through its column. `` sql<T>`...` `` types a selected value; it is `any` otherwise.
 - `String(query)` is the SQL, or the query's intent without one.
 
 ## Transactions

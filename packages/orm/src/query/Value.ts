@@ -137,7 +137,7 @@ class DataTable<T extends Record<string, unknown> = any>
   }
 }
 
-type Expression = Cond | Group;
+type Expression = Cond | Group | QueryTemplate;
 
 class Cond {
   constructor(
@@ -169,15 +169,33 @@ class Group {
   }
 }
 
-/** Raw SQL embedded as a value - what `where("...")` returns. */
-class QueryTemplate extends Value {
-  constructor(public from: string, parent: Builder){
+/** Raw SQL in a query - a value from the `sql` tag, or a condition from `` where`...` ``. */
+class QueryTemplate<T = any> extends Value {
+  declare readonly returns?: T;
+
+  readonly values: unknown[];
+
+  constructor(public strings: readonly string[], values: unknown[], parent: Builder){
     super();
+
+    this.values = values.map(value => {
+      if (typeof value == "function")
+        value = value();
+
+      if (
+        value instanceof Field || value instanceof Value || value == null ||
+        typeof value == "string" || typeof value == "number" || typeof value == "boolean"
+      )
+        return value;
+
+      throw new TypeError(`A query template takes columns, expressions and plain values - got ${value}.`);
+    });
+
     parent.templates.add(this);
   }
 
   toString(){
-    return "`" + this.from + "`";
+    return "`" + this.strings.reduce((text, string, i) => text + render(this.values[i - 1]) + string) + "`";
   }
 }
 

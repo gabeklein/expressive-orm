@@ -550,7 +550,19 @@ const admins = User.query((user, where) => {
 console.log(String(admins));
 ```
 
-`String(query)` is the SQL the connection runs; without a connection, or on `Memory`, it lists the query's intent. A second callback argument holds math (`add`, `sub`, `mul`, `div`, `mod`, `neg`, `pos`) and `bit` operators; a template string, from `where` or that helper, embeds raw SQL. `Memory` runs everything but raw SQL.
+`String(query)` is the SQL the connection runs; without a connection, or on `Memory`, it lists the query's intent. A second callback argument holds math (`add`, `sub`, `mul`, `div`, `mod`, `neg`, `pos`) and `bit` operators. `Memory` runs everything but raw SQL.
+
+Raw SQL goes inside a query as a tagged template. `` where`...` `` adds a condition, in parentheses, grouped by `where(a, b)` like any other; the second argument, used as a tag, is a value to select, compare against or assign. Columns render qualified and plain values as escaped literals; `` sql<T>`...` `` types a selected value, which is `any` otherwise.
+
+```ts
+const rows = await Query((where, sql) => {
+  const user = where(User);
+
+  where`${user.name} LIKE ${"G%"}`;
+
+  return { name: user.name, initial: sql<string>`upper(substr(${user.name}, 1, 1))` };
+});
+```
 
 A statement `Query` can't express runs as raw SQL through the connection's `raw` builders - in the current session and transaction, like any other. Each value binds as a parameter in the dialect's placeholders. `run` resolves the rows changed, and `get` the rows as the engine returns them; `sql` builds a fragment to nest, `all` and `any` join optional conditions, and `list` renders an `IN` list.
 

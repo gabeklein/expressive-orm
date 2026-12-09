@@ -568,6 +568,9 @@ function expression(item: Expression, or: boolean): string {
   if (item instanceof Cond)
     return condition(item);
 
+  if (item instanceof QueryTemplate)
+    return String(item);
+
   return Array.from(item.children, child => (
     child instanceof Group && child.size > 1
       ? `(${expression(child, !or)})`

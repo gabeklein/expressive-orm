@@ -3,7 +3,7 @@ import type { Type } from '../Type';
 import type { Builder } from './Builder';
 import { Computed } from './Computed';
 import type { Query } from './Query';
-import { Cond, DataField, DataTable, Expression, now, Parameter, Value } from './Value';
+import { Cond, DataField, DataTable, Expression, Group, now, Parameter, Value } from './Value';
 
 declare namespace evaluate {
   /** A stored row, by column. */
@@ -169,7 +169,7 @@ async function evaluate(store: evaluate.Store, query: Builder, params: unknown[]
     if (item instanceof Cond)
       return test(item, scope);
 
-    const children = Array.from(item.children);
+    const children = Array.from((item as Group).children);
 
     return or
       ? children.some(child => check(child, scope, !or))

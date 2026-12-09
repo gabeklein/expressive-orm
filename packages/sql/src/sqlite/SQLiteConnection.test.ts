@@ -349,6 +349,34 @@ describe("template", () => {
     });
   });
 
+  it("will run raw SQL in a query", async () => {
+    const rows = await Query((where, sql) => {
+      const foo = where(Foo);
+
+      where`${foo.first} LIKE ${"J%"}`;
+      where(where`${foo.color} = ${"red"}`, where`${foo.last} = ${"Smith"}`);
+      where(foo.first).asc();
+
+      return { name: sql<string>`${foo.first} || ' ' || ${foo.last}`, size: sql<number>`length(${foo.last})` };
+    });
+
+    expect(rows).toEqual([{ name: "Jane Smith", size: 5 }, { name: "John Doe", size: 3 }]);
+
+    await Query((where, sql) => {
+      const foo = where(Foo);
+
+      where(foo.first).equal("John");
+      where(foo).update({ color: sql`upper(${foo.color})` });
+    });
+
+    expect((await Query(where => where(Foo).color)).sort()).toEqual(["RED", "blue"]);
+
+    await Query((where, sql) => {
+      const foo = where(Foo);
+      where(foo).update({ color: sql`lower(${foo.color})` });
+    });
+  })
+
   it("will create a template", async () => {
     const template = Query(where => (color: string) => {
       const foo = where(Foo);
@@ -472,9 +500,9 @@ describe("insert", () => {
 
   it("will throw for bad value", async () => {
     const insert = () => Query(where => {
-      // @ts-expect-error
       where(Foo, {
         name: "foobar",
+        // @ts-expect-error
         color: 3
       });
     });
@@ -2139,7 +2167,7 @@ describe("prepare", () => {
     const query = Query((where, sql) => {
       where(Foo);
 
-      return sql("'oops");
+      return sql`'oops`;
     });
 
     await expect(query).rejects.toThrow(/^Error running SQL: unrecognized token: "'oops.*\nSELECT 'oops FROM `foo`$/);

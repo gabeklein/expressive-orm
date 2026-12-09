@@ -51,7 +51,7 @@ describe("promise", () => {
   it("will catch a failure", async () => {
     const query = Query(where => {
       where(User);
-      where("raw");
+      where`raw`;
     });
 
     expect(await query.catch(error => error.message)).toMatch(/not supported/);
@@ -62,7 +62,7 @@ describe("promise", () => {
     const ok = Query(where => void where(User));
     const fail = Query(where => {
       where(User);
-      where("raw");
+      where`raw`;
     });
 
     await expect(ok.finally(() => done.push("ok"))).resolves.toBe(1);
@@ -1595,8 +1595,8 @@ describe("template", () => {
       const { first } = where(Foo);
 
       return {
-        a: fn(`upper(${first})`),
-        b: where(`lower(${first})`)
+        a: fn`upper(${first})`,
+        b: fn<string>`lower(${first})`
       };
     });
 
@@ -1607,6 +1607,61 @@ describe("template", () => {
         b: \`lower(foo.first)\`"
     `);
     await expect(query).rejects.toThrow("Query templates are not supported by this connection.");
+  })
+
+  it("will add raw conditions and group them", async () => {
+    await ready;
+    const query = Query((where, fn) => {
+      const { first, last } = where(Foo);
+
+      where`${first} <> ${"it's"}`;
+      where(where`${last} = ${null}`, where`${last} = ${fn`upper(${first})`}`);
+      where(first).equal(fn`lower(${true})`);
+    });
+
+    expect(String(query)).toMatchInlineSnapshot(`
+      "from foo
+      where \`foo.first <> "it's"\`
+      where \`foo.last = null\` or \`foo.last = \`upper(foo.first)\`\`
+      where foo.first = \`lower(true)\`
+      select count"
+    `);
+  })
+
+  it("will resolve a template's parameters inside", async () => {
+    await ready;
+    const query = Query((where, fn) => (name: string) => {
+      const { first } = where(Foo);
+
+      where`${first} = ${name}`;
+
+      return fn<number>`length(${first})`;
+    });
+
+    expect(String(query("Ann"))).toMatchInlineSnapshot(`
+      "from foo
+      where \`foo.first = $0\`
+      select \`length(foo.first)\`"
+    `);
+  })
+
+  it("will not take what it can't render", async () => {
+    await ready;
+
+    expect(() => Query((where, fn) => {
+      where(Foo);
+      return fn`${new Date(0) as any}`;
+    })).toThrow("A query template takes columns, expressions and plain values - got");
+  })
+
+  it("will type a template by its argument", () => {
+    const query = Query((where, fn) => {
+      const { first } = where(Foo);
+
+      return { any: fn`${first}`, length: fn<number>`length(${first})` };
+    });
+
+    expectTypeOf(query).resolves.toEqualTypeOf<{ any: any, length: number }[]>();
   })
 })
 

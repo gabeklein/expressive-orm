@@ -36,7 +36,10 @@ declare namespace Query {
   /** A left-joined table's columns - each may be absent. */
   type Join<T = any> = { [K in Keys<T>]?: Column<T[K]> } & { readonly [ENTITY]: T };
 
-  type Value<V> = Field<V | undefined> | Computed<V>;
+  type Value<V> = Field<V | undefined> | Computed<V> | QueryTemplate<V>;
+
+  /** What a query template takes - a column, an expression or a plain value, which binds as a literal. */
+  type Embed = Field<any> | Computed<any> | QueryTemplate<any> | string | number | boolean | null | undefined;
 
   /**
    * A value to compare against - a literal, a column, an expression or `now`.
@@ -66,9 +69,15 @@ declare namespace Query {
 
   type FromData<T extends {}> = { [K in keyof T]: Field<T[K]> };
 
-  /** Math helpers, a `Query` function's second argument - called with a string, it embeds raw SQL. */
+  /** Math helpers, a `Query` function's second argument - as a tag, raw SQL. */
   interface Functions extends MathOps {
-    (template: string): QueryTemplate;
+    /**
+     * Raw SQL as a value - to select, compare against, or assign.
+     *
+     * Columns render qualified; plain values render as escaped literals. Not supported by `Memory.new()`.
+     * `T` types the value where it's selected, without converting it.
+     */
+    <T = any>(strings: TemplateStringsArray, ...values: Embed[]): QueryTemplate<T>;
     /** Bitwise operators. */
     bit: BitWise;
   }
@@ -81,8 +90,12 @@ declare namespace Query {
   interface Where {
     /** Limit the rows selected. */
     (limit: number): void;
-    /** Embed raw SQL as a value. Not supported by `Memory.new()`. */
-    (template: string): QueryTemplate;
+    /**
+     * Add raw SQL as a condition, in parentheses - group it like any other with `where(a, b)`.
+     *
+     * Values as in the `sql` tag. Not supported by `Memory.new()`.
+     */
+    (strings: TemplateStringsArray, ...values: Embed[]): Expression;
     /** Group conditions with OR. A group inside a group alternates to AND. */
     (...orWhere: Expression[]): Group;
     /** Left join a table - a row is kept when nothing matches. */
@@ -135,6 +148,7 @@ declare namespace Query {
   type Returns<T> =
     T extends Field<infer V> ? V :
     T extends Computed<infer V> ? V :
+    T extends QueryTemplate<infer V> ? V :
     T extends { readonly [ENTITY]: infer U } ? Nested<T, U> :
     T extends {} ? { [K in keyof T]: Returns<T[K]> } :
     T;
@@ -237,7 +251,7 @@ function Query(factory: Query.Function<unknown> | Query.Factory<unknown, any[]>)
     if (builder.tables.has(arg1))
       return builder.table(arg1);
 
-    if (arg1 instanceof Cond || arg1 instanceof Group)
+    if (arg1 instanceof Cond || arg1 instanceof Group || arg1 instanceof QueryTemplate)
       return builder.andOr(arg1, ...rest);
 
     if (typeof arg1 == "number"){
@@ -245,8 +259,8 @@ function Query(factory: Query.Function<unknown> | Query.Factory<unknown, any[]>)
       return;
     }
 
-    if (typeof arg1 == "string")
-      return new QueryTemplate(arg1, builder);
+    if (Array.isArray(arg1) && "raw" in arg1)
+      return builder.filters.add(new QueryTemplate(arg1, rest, builder));
 
     if (arg1 && Symbol.iterator in arg1)
       return builder.with(arg1);
@@ -261,7 +275,7 @@ function Query(factory: Query.Function<unknown> | Query.Factory<unknown, any[]>)
 
   const builder = new Builder();
   const helper: Query.Functions | undefined = factory.length > 1
-    ? Object.assign((template: string) => new QueryTemplate(template, builder), Query.fn)
+    ? Object.assign((strings: TemplateStringsArray, ...values: unknown[]) => new QueryTemplate(strings, values, builder), Query.fn)
     : undefined;
 
   let result = factory.call(builder, where as Query.Where, helper!);
