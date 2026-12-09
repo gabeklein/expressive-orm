@@ -1,5 +1,13 @@
 # @expressive/sql
 
+## 0.19.0
+
+### Minor Changes
+
+- [#124](https://github.com/gabeklein/expressive-orm/pull/124) [`d332938`](https://github.com/gabeklein/expressive-orm/commit/d33293898de6c6e6ede7b52b348a7c761188ed8d) Raw SQL builders move to `db.raw`: `const { sql, all, any, list } = db.raw`. `all` and `any` join optional conditions with AND / OR, skipping empty values and rendering `TRUE` / `FALSE` when none remain; `list` renders an `IN` operand list that stays correct when empty. A fragment from another connection now throws when nested. Breaking: `db.sql` is removed - destructure `sql` from `db.raw` instead.
+
+- [#125](https://github.com/gabeklein/expressive-orm/pull/125) [`6a085e5`](https://github.com/gabeklein/expressive-orm/commit/6a085e540c20d656605b1701e89364932f1db592) `db.raw` splits running from building. `run` resolves the rows a statement changed - `db.raw` called as a tag is `run` too - and `get<T>` resolves its rows. `sql` now builds a fragment that doesn't run. `all`, `any` and `list` return fragments.
+
 ## 0.18.0
 
 ### Minor Changes
