@@ -103,7 +103,7 @@ declare namespace Type {
    * for await (const batch of admins)
    *   batch.forEach(send);
    */
-  interface Scope<T extends Type> extends Promise<Columns<T>[]>, AsyncIterable<Columns<T>[]> {
+  interface Query<T extends Type> extends Promise<Columns<T>[]>, AsyncIterable<Columns<T>[]> {
     /** An outline of the read - its table, filter, order and limit. */
     toString(): string;
   }
@@ -117,7 +117,7 @@ declare namespace Type {
    * `null` matches a missing value. `undefined` drops the condition.
    * A relation takes an entity, an id, or an object of the related fields to match.
    */
-  type Query<T extends {}> = {
+  type Filter<T extends {}> = {
     [K in keyof T]?: Conds<Matches<T[K]>>;
   };
 
@@ -146,8 +146,8 @@ declare namespace Type {
     Constraint,
     Insert,
     Instance,
+    Filter,
     Query,
-    Scope,
     Update
   }
 }
@@ -659,8 +659,8 @@ abstract class Type extends Model {
    *
    * Throws on an empty filter or a fixed column. Loaded entities among them settle the change.
    */
-  static async update<T extends Type>(this: Type.Class<T>, where: Type.Query<T>, data: Type.Update<T>): Promise<number>;
-  static async update<T extends Type>(this: Type.Class<T>, id: Type.Id<T> | Type.Query<T>, data: Type.Update<T>): Promise<void | number> {
+  static async update<T extends Type>(this: Type.Class<T>, where: Type.Filter<T>, data: Type.Update<T>): Promise<number>;
+  static async update<T extends Type>(this: Type.Class<T>, id: Type.Id<T> | Type.Filter<T>, data: Type.Update<T>): Promise<void | number> {
     if (isQuery(id))
       return updateWhere(this, id, data);
 
@@ -719,8 +719,8 @@ abstract class Type extends Model {
    *
    * Throws on an empty filter. Loaded entities among them are destroyed; `onDelete` does not run.
    */
-  static async delete<T extends Type>(this: Type.Class<T>, where: Type.Query<T>): Promise<number>;
-  static async delete<T extends Type>(this: Type.Class<T>, id: Type.Id<T> | Type.Query<T>): Promise<void | number> {
+  static async delete<T extends Type>(this: Type.Class<T>, where: Type.Filter<T>): Promise<number>;
+  static async delete<T extends Type>(this: Type.Class<T>, id: Type.Id<T> | Type.Filter<T>): Promise<void | number> {
     if (isQuery(id))
       return deleteWhere(this, id);
 
@@ -732,14 +732,14 @@ abstract class Type extends Model {
   }
 
   /** Count rows matching a filter - the whole table when omitted. */
-  static async count<T extends Type>(this: Type.Class<T>, where: Type.Query<T> = {}): Promise<number> {
+  static async count<T extends Type>(this: Type.Class<T>, where: Type.Filter<T> = {}): Promise<number> {
     const constraints = await conditions(this, where, true);
 
     return await matching(this, constraints);
   }
 
   /** The live entity matching a filter - `undefined` when `expect` is false and none matches. */
-  static async one<T extends Type>(this: Type.Class<T>, where: Type.Query<T> | undefined, expect: boolean): Promise<T | undefined>;
+  static async one<T extends Type>(this: Type.Class<T>, where: Type.Filter<T> | undefined, expect: boolean): Promise<T | undefined>;
   /**
    * The live entity matching a filter; rejects when none matches.
    *
@@ -749,8 +749,8 @@ abstract class Type extends Model {
    * @example
    * const admin = await User.one({ role: "admin" });
    */
-  static async one<T extends Type>(this: Type.Class<T>, where?: Type.Query<T>, expect?: true): Promise<T>;
-  static async one<T extends Type>(this: Type.Class<T>, where?: Type.Query<T>, expect?: boolean){
+  static async one<T extends Type>(this: Type.Class<T>, where?: Type.Filter<T>, expect?: true): Promise<T>;
+  static async one<T extends Type>(this: Type.Class<T>, where?: Type.Filter<T>, expect?: boolean){
     if (where !== undefined && !isQuery(where))
       throw new Error(`${this.name}.one() takes a filter - use get(id) for an id.`);
 
@@ -800,11 +800,11 @@ abstract class Type extends Model {
    */
   static query<T extends Type>(
     this: Type.Class<T>,
-    where?: Type.Query<T>,
+    where?: Type.Filter<T>,
     limit?: number,
     offset?: number
-  ): Type.Scope<T>;
-  static query(this: Type.Class, where?: Type.Query<any> | ((self: any, where: Query.Where) => unknown), limit?: number, offset = 0){
+  ): Type.Query<T>;
+  static query(this: Type.Class, where?: Type.Filter<any> | ((self: any, where: Query.Where) => unknown), limit?: number, offset = 0){
     if (typeof where != "function")
       return scope(this, where, limit, offset);
 
@@ -817,7 +817,7 @@ abstract class Type extends Model {
   /** Select and decode rows - the path under `query`. */
   protected static async fetch<T extends Type>(
     this: Type.Class<T>,
-    from?: Type.Constraint[] | Type.Query<T>,
+    from?: Type.Constraint[] | Type.Filter<T>,
     limit?: number,
     offset?: number
   ){
@@ -837,7 +837,7 @@ abstract class Type extends Model {
    */
   static async load<T extends Type>(
     this: Type.Class<T>,
-    where?: Type.Query<T>,
+    where?: Type.Filter<T>,
     limit?: number,
     offset?: number
   ): Promise<T[]> {
@@ -865,7 +865,7 @@ abstract class Type extends Model {
 
 async function select(
   type: typeof Type,
-  from?: Type.Constraint[] | Type.Query<any>,
+  from?: Type.Constraint[] | Type.Filter<any>,
   limit?: number,
   offset: number = 0
 ){
@@ -915,7 +915,7 @@ function settled(type: typeof Type, constraints: Type.Constraint[]): Type.Constr
   return added;
 }
 
-function scope<T extends Type>(type: Type.Class<T>, where: Type.Query<T> | undefined, limit: number | undefined, offset = 0): Type.Scope<T> {
+function scope<T extends Type>(type: Type.Class<T>, where: Type.Filter<T> | undefined, limit: number | undefined, offset = 0): Type.Query<T> {
   const read = () => type["fetch"](where, limit, offset);
 
   return thenable(read, {
@@ -954,7 +954,7 @@ function scope<T extends Type>(type: Type.Class<T>, where: Type.Query<T> | undef
   });
 }
 
-function newest(type: typeof Type, where?: Type.Query<any>): Type.Query<any> | undefined {
+function newest(type: typeof Type, where?: Type.Filter<any>): Type.Filter<any> | undefined {
   if (where && Object.values(where).some(value => value !== undefined))
     return where;
 
@@ -1115,11 +1115,11 @@ Type.on({
   }
 });
 
-function isQuery(where: unknown): where is Type.Query<any> {
+function isQuery(where: unknown): where is Type.Filter<any> {
   return typeof where == "object" && where !== null && !Array.isArray(where);
 }
 
-async function conditions(type: typeof Type, where: Type.Query<any>, empty?: boolean){
+async function conditions(type: typeof Type, where: Type.Filter<any>, empty?: boolean){
   const constraints = buildConstraints({ ...where, ...type.subset })
     .filter(([, op]) => op != "asc" && op != "desc");
 
@@ -1164,7 +1164,7 @@ function matching(type: typeof Type, constraints: Type.Constraint[], act?: (verb
   });
 }
 
-async function updateWhere(type: typeof Type, where: Type.Query<any>, data: Type.Update<any>){
+async function updateWhere(type: typeof Type, where: Type.Filter<any>, data: Type.Update<any>){
   const { fields } = type;
   const constraints = await conditions(type, where);
 
@@ -1194,7 +1194,7 @@ async function updateWhere(type: typeof Type, where: Type.Query<any>, data: Type
   return count;
 }
 
-async function deleteWhere(type: typeof Type, where: Type.Query<any>){
+async function deleteWhere(type: typeof Type, where: Type.Filter<any>){
   const { fields } = type;
   const constraints = await conditions(type, where);
 
@@ -1208,7 +1208,7 @@ async function deleteWhere(type: typeof Type, where: Type.Query<any>){
   return count;
 }
 
-function buildConstraints(where: Type.Query<any>) {
+function buildConstraints(where: Type.Filter<any>) {
   const constraints: Type.Constraint[] = [];
 
   for (const key in where) {

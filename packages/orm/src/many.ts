@@ -9,10 +9,10 @@ type Related<T> = {
 
 /** A `many()` field - `query`, `load`, `one` and `insert` scoped to the entity, `insert` filling the relation. */
 interface Many<T extends Type, K extends keyof T> {
-  query(where?: Type.Query<T>, limit?: number, offset?: number): Type.Scope<T>;
-  load(where?: Type.Query<T>, limit?: number, offset?: number): Promise<T[]>;
-  one(where?: Type.Query<T>, expect?: true): Promise<T>;
-  one(where: Type.Query<T> | undefined, expect: boolean): Promise<T | undefined>;
+  query(where?: Type.Filter<T>, limit?: number, offset?: number): Type.Query<T>;
+  load(where?: Type.Filter<T>, limit?: number, offset?: number): Promise<T[]>;
+  one(where?: Type.Filter<T>, expect?: true): Promise<T>;
+  one(where: Type.Filter<T> | undefined, expect: boolean): Promise<T | undefined>;
   /**
    * Insert a related row with the foreign key filled, as `Class.new` does - the entity at once, awaitable.
    *
@@ -54,7 +54,7 @@ function many<T extends Type, K extends keyof T = Related<T>>(Class: Type.Class<
         return handle = {
           query: (where, limit, offset) => Class.query(scope(where), limit, offset),
           load: (where, limit, offset) => Class.load(scope(where), limit, offset),
-          one: (where?: Type.Query<T>, expect?: boolean) => Class.one(scope(where), expect as true),
+          one: (where?: Type.Filter<T>, expect?: boolean) => Class.one(scope(where), expect as true),
           insert: (data) => (Class.new as Function).call(Class, { ...data, [fk]: id })
         };
       }

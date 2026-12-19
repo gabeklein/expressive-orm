@@ -1414,7 +1414,7 @@ describe("batches", () => {
       await ready;
       const users = User.query({ name: "A" });
 
-      expectTypeOf(users).toEqualTypeOf<Type.Scope<User>>();
+      expectTypeOf(users).toEqualTypeOf<Type.Query<User>>();
       expect(users).not.toBeInstanceOf(Promise);
       expect(users).toBeInstanceOf(Query);
       expect(Object.prototype.toString.call(users)).toBe("[object Query]");
