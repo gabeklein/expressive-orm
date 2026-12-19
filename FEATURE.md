@@ -1,12 +1,12 @@
 # Lazy queries - a query as a value, and a list field over it
 
-Status: in progress. Stacks onto `main` as #131 → #114 → #132. This file does not land on `main`.
+Status: in progress. Steps 1–3 are built, each in its own PR. This file does not land on `main`. The list step's surface still needs sign-off.
 
 ## Stack
 
 1. **Lazy object queries** (#131, on `main`). `Class.query(object)` returns a lazy `Type.Query` on the builder's protocol; `Type.Results` folds in; the filter type is `Type.Filter`. Offset batches. Breaking minor.
-2. **Keyset paging** (this PR, on #131). Batches continue from the last row's order values; `more()` is the batch after the one last read; `from` as a row resumes. Numeric offset is gone. A `null` in an order column, or a composite key as order, throws. A limit of `0` is empty; `Infinity` is every match in one batch.
-3. **Extend and insert** (#132, on this PR). Add the value's `query`, `load`, `one`, `count` and `insert` filling equalities, plus the order rule. `many()` returns one.
+2. **Keyset paging** (#114, on #131). Batches continue from the last row's order values; `more()` is the batch after the one last read; `from` as a row resumes. Numeric offset is gone. A `null` in an order column, or a composite key as order, throws. A limit of `0` is empty; `Infinity` is every match in one batch.
+3. **Extend and insert** (this PR, on #114). Add the value's `query`, `load`, `one`, `count` and `insert` filling equalities, plus the order rule. `many()` returns one.
 4. **List.** `list(factory)` and `Type.List` - needs sign-off. Not started.
 
 ## Shape still ahead
@@ -25,9 +25,9 @@ const file = await files.insert({ name: "a.pdf", url });
 ```
 
 - The class is the unscoped query. A query's methods are the class's statics, scoped.
-- `query(more, limit?, from?)` merges `more` in; the outer query wins on a key both set.
+- `query(more, limit?, from?)` merges `more` in. On a key both set, the outer query's plain value wins; any other outer condition applies beside the new one. A limit or start carries into what it returns. `load` on a query resumed after a row needs an explicit offset.
 - `insert(values)` is `Class.new({ ...values, ...equalities })`. Equality keys optional. A contradicting value loses silently.
-- Order: a query with no order key takes newest-first even when it has filters (unlimited reads today drop that default).
+- Order: a query with no order key takes newest-first even when it has filters.
 - `many()` returns one: `user.posts` is `Post.query({ author: user })`.
 
 ### `list(() => query)` - later
@@ -54,6 +54,6 @@ An mvc `def` instruction. Array-shaped, slot re-render, delete eviction, `insert
 |---|---|---|
 | `Class.query(object)` returns a lazy `Type.Query<T>`; `Type.Results` folds in | breaking: lazy, not a `Promise` | #131 |
 | keyset batches, `more()`, row `from`; no numeric offset | breaking: offset gone | this PR |
-| `query`, `load`, `one`, `count` and `insert` on the value; `many()` returns one | new members | #132 |
+| `query`, `load`, `one`, `count` and `insert` on the value; `many()` returns one | new members | this PR |
 | default newest-first order kept under a filter on an unlimited read | breaking: order of filtered reads without `asc()`/`desc()` | #132 |
 | `list(factory)` | new export | later, needs sign-off |

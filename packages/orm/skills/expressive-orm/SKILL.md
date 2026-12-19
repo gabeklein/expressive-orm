@@ -147,9 +147,11 @@ await User.delete({ age: lessThan(18) });           // resolves rows deleted; em
 
 Operators: `equal`, `notEqual`, `greaterThan`, `greaterThanOrEqual`, `lessThan`, `lessThanOrEqual`, `isLike`, `isIn`, `notIn`, `isNull`, `notNull`, `asc` / `desc`. A plain value is `equal`, `null` is `isNull`, an array applies each. `isLike` also matches a `json()` column's text.
 
-Without a filter, `query()`, `load()` and `one()` take the newest first - by the class's `date.created()` column, else an incrementing `id`; with neither, `one()` throws asking for a filter. A filter with a condition drops that order; add `asc()` / `desc()`. A read with a `limit` is always totally ordered, ties broken by `id`. `undefined`, as a value or an operator's argument, drops its condition.
+Unless the filter orders with `asc()` / `desc()`, `query()`, `load()` and `one()` take the newest first, filtered or not - by the class's `date.created()` column, else an incrementing `id`; with neither, reads are unordered and `one()` without a filter throws. A read with a `limit` is always totally ordered, ties broken by `id`. `undefined`, as a value or an operator's argument, drops its condition.
 
 `query(where?, limit?, from?)` returns a `Type.Query<T>` - a lazy read, not a `Promise`; annotate a filter object as `Type.Filter<T>`. Nothing is selected until it is awaited or iterated, and each time selects again, so hold one and read it when needed; don't call it for a side effect. Awaited, up to `limit` rows; `for await`, every match in batches of `limit` (one batch without a limit, or with `Infinity`); `more()`, the batch after the one it last read. Returned from an `async` function it resolves to its rows - return it from a plain function to keep it. Batches continue from the last row's order values, so deleting or inserting while iterating doesn't shift them. To page across requests, pass the last row back as `from` - it survives JSON. A `null` in an order column, or a composite key as order, throws rather than page. There is no batched `load`; read ids by `query`, then `load({ id: isIn(ids) })`.
+
+A `Type.Query` is the class scoped to its filter - hold it, narrow it, read it, insert into it: `q.query(more, limit?, from?)` (a new query, nothing selected; `limit` and `from` default to `q`'s), `q.load(more?)`, `q.one(more?, expect?)`, `q.count(more?)`, `q.insert(values)`. Narrowing never widens: on a property both set, `q`'s plain value wins and any other condition of `q` applies beside the new one. `insert` is `Class.new` with `q`'s plain values filled (a value, an entity, an id, `equal(x)`) - they win over a given value, and its type makes them optional when the filter is written inline; operators, arrays, `null`, orders and a relation matched by an object fill nothing. `load` on a query resumed after a row needs an explicit offset. Prefer one held query over repeating a filter across `load`, `count` and `new`.
 
 On `Memory`, `isLike` is case-sensitive (SQLite's is ASCII case-insensitive) and `notIn([])` skips rows without a value (SQL matches every row).
 
@@ -209,12 +211,13 @@ class Post extends Type {
 }
 
 const post = await author.posts.insert({ title: "Hello", editor: author }); // the entity
-await author.posts.query();
+await author.posts;                         // rows
+await author.posts.query({ title: "Hello" }, 20);
 await author.posts.one({ title: "Hello" });
 ```
 
 - `one(Other)` stores `<field>_id` and loads the related entity with its parent - with `lazy`, on first read, suspending. Related entities are shared references. A write takes an entity, an id, or an object - inserted as a new related row when it has no `id`. A filter takes the same; an object without `id` matches by its fields.
-- `many(Other, key?)` - `query`, `load`, `one`, `insert` with the foreign key applied. `key` only when `Other` relates to this class more than once. `insert` is `Other.new` with the key filled - the entity at once, awaitable; read `.columns` for the row.
+- `many(Other, key?)` - a `Type.Query` of `Other` with the foreign key as its filter: await or iterate it for rows, `query` / `load` / `one` / `count` to narrow, `insert` to add. `key` only when `Other` relates to this class more than once. `insert` is `Other.new` with the key filled - the entity at once, awaitable; read `.columns` for the row. It is a thenable - returned from an `async` function it resolves to rows.
 
 ## Observe
 
