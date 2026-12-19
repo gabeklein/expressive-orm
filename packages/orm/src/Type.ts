@@ -3,8 +3,9 @@ import { Context, Model } from '@expressive/mvc';
 import { ambient, Connection, forget, LISTED, NAMED, VIEW } from './Connection';
 import { FIELDS, Key, num, PEEK, peek, placeholder, RECENT, write } from './fields';
 import { columns, Field, Fixes, fixes, match, Omits, Optional, present, row, underscore, updates } from './Field';
+import { thenable } from './query/Builder';
 import { Query } from './query/Query';
-import type { Moment } from './query/Value';
+import { type Moment, render } from './query/Value';
 import type { Many } from './many';
 import { desc, equal, Where } from './where';
 
@@ -89,18 +90,23 @@ declare namespace Type {
   type Instance<T> = T extends Class<infer U> ? U : T;
 
   /**
-   * Rows read a batch at a time - await it for the first batch, iterate it for every batch.
+   * A read by filter, held as a value - await it for its rows, iterate it for every batch.
    *
-   * From `query(where, limit, offset?)`. The first select runs at once; iterating starts with its batch, then selects `limit` more from where it left off until a batch comes back short.
-   * Batches move by offset - a row inserted or deleted ahead of the reader shifts the rest.
-   * A `limit` of `0` reads every match in one batch.
-   * An `async` function returning one resolves only the first batch - return it from a plain function to keep it iterable.
+   * From `query(where?, limit?, offset?)`. Nothing is selected until it is awaited or iterated, and each time selects again.
+   * Awaited, it resolves up to `limit` rows as frozen columns. Iterated, it yields every match a batch of `limit` at a time, advancing by offset.
+   * Without a `limit`, every match is one batch.
+   * It is a thenable, not a `Promise` - an `async` function returning one resolves its rows.
    *
    * @example
-   * for await (const batch of User.query({ admin: true }, 100))
+   * const admins = User.query({ admin: true }, 100);
+   *
+   * for await (const batch of admins)
    *   batch.forEach(send);
    */
-  interface Results<T extends Type> extends Promise<Columns<T>[]>, AsyncIterable<Columns<T>[]> {}
+  interface Scope<T extends Type> extends Promise<Columns<T>[]>, AsyncIterable<Columns<T>[]> {
+    /** An outline of the read - its table, filter, order and limit. */
+    toString(): string;
+  }
 
   /** A filter value - a plain value (equal), an operator, or an array applying each. */
   type Conds<T> = Where | T | Conds<T>[]
@@ -141,7 +147,7 @@ declare namespace Type {
     Insert,
     Instance,
     Query,
-    Results,
+    Scope,
     Update
   }
 }
@@ -780,47 +786,27 @@ abstract class Type extends Model {
     where: (self: Query.From<T>, where: Query.Where) => void
   ): Query.Selects<Query.From<T>>;
   /**
-   * Rows matching a filter, as frozen columns - no entities.
+   * A read of rows matching a filter, as frozen columns - no entities. Selects when awaited or iterated.
    *
    * Without a filter, newest first: by a `created()` column then id - by id within a millisecond when ids are not incrementing - else an incrementing id, else unordered. A filter with a condition drops that order; order by a property with `asc()` / `desc()`.
+   * With a `limit`, always in one order: the filter's `asc()` / `desc()`, else the class's newest first, then by id. `offset` skips that many first.
    * Runs on any connection - it needs only `select`.
    *
    * @example
    * await User.query({ name: [isLike("G%"), asc()], age: greaterThan(17) });
-   */
-  static query<T extends Type>(
-    this: Type.Class<T>,
-    where?: Type.Query<T>,
-    limit?: undefined,
-    offset?: number
-  ): Promise<Type.Columns<T>[]>;
-  /**
-   * Up to `limit` rows matching a filter - awaited, one batch; iterated, every match a batch at a time.
-   *
-   * A limited read is always in one order: the filter's `asc()` / `desc()`, else the class's newest first, then by id.
-   * `offset` skips that many first.
-   *
-   * @example
    * const latest = await User.query({ admin: true }, 20);
    * for await (const batch of User.query({ admin: true }, 100))
    *   batch.forEach(send);
    */
   static query<T extends Type>(
     this: Type.Class<T>,
-    where: Type.Query<T> | undefined,
-    limit: number,
+    where?: Type.Query<T>,
+    limit?: number,
     offset?: number
-  ): Type.Results<T>;
-  /** Rows matching a filter, up to `limit` when it is a number - then a `Type.Results`. */
-  static query<T extends Type>(
-    this: Type.Class<T>,
-    where: Type.Query<T> | undefined,
-    limit: number | undefined,
-    offset?: number
-  ): Promise<Type.Columns<T>[]>;
+  ): Type.Scope<T>;
   static query(this: Type.Class, where?: Type.Query<any> | ((self: any, where: Query.Where) => unknown), limit?: number, offset = 0){
     if (typeof where != "function")
-      return limit === undefined ? this.fetch(where, limit, offset) : results(this, where, limit, offset);
+      return scope(this, where, limit, offset);
 
     return Query(from => {
       const self = from(this);
@@ -929,18 +915,40 @@ function settled(type: typeof Type, constraints: Type.Constraint[]): Type.Constr
   return added;
 }
 
-function results<T extends Type>(type: Type.Class<T>, where: Type.Query<T> | undefined, limit: number, offset: number): Type.Results<T> {
-  const first = type["fetch"](where, limit, offset);
+function scope<T extends Type>(type: Type.Class<T>, where: Type.Query<T> | undefined, limit: number | undefined, offset = 0): Type.Scope<T> {
+  const read = () => type["fetch"](where, limit, offset);
 
-  return Object.assign(first, {
+  return thenable(read, {
+    toString(){
+      const lines = [`from ${type.name}`];
+      const order: string[] = [];
+
+      for (const [key, op, value] of buildConstraints({ ...newest(type, where), ...type.subset }))
+        if (op == "asc" || op == "desc")
+          order.push(`${key} ${op}`);
+        else
+          lines.push(`where ${key} ${op}${value === undefined ? "" : " " + render(value)}`);
+
+      if (order.length)
+        lines.push("order " + order.join(", "));
+
+      if (limit)
+        lines.push(`limit ${limit}`);
+
+      if (offset)
+        lines.push(`offset ${offset}`);
+
+      return lines.join("\n");
+    },
     async *[Symbol.asyncIterator](){
-      for (let batch = await first, at = offset; batch.length; batch = await type["fetch"](where, limit, at)) {
+      for (let batch = await read(), at = offset; batch.length;) {
         yield batch;
 
-        if (batch.length < limit || !limit)
+        if (!limit || batch.length < limit)
           return;
 
         at += batch.length;
+        batch = await type["fetch"](where, limit, at);
       }
     }
   });
