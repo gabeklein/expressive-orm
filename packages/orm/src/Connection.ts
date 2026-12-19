@@ -3,7 +3,7 @@ import { Model } from '@expressive/mvc';
 import type { Builder } from './query/Builder';
 import type { Query } from './query/Query';
 import { Field, match, row } from './Field';
-import type { Columns, Type } from './Type';
+import type { Type } from './Type';
 
 declare namespace Connection {
   /** Entity classes to bind - an array, or an object of them keyed by name. A key names the table of a class that sets no `table`. */
@@ -35,31 +35,6 @@ declare namespace Connection {
     done: (() => unknown)[];
     /** The driver's own handle for the transaction's statements. */
     session?: unknown;
-  }
-
-  /** Host-side gates for a class's rows - registered with `before`. */
-  interface Before<T extends Type = Type> {
-    /**
-     * Runs before a row is deleted by id, receiving it as `query` resolves it - a throw cancels the delete.
-     *
-     * Covers instance `delete()`, static `delete(id)` and `remove` called directly; a delete by filter skips it.
-     * Runs inside the transaction when there is one. A missing row skips it.
-     * A throw or rejection propagates to the caller; the row stays and no `after` handler runs.
-     * Through `Remote.handle` the client gets `Request failed.`, the throw as its `cause`.
-     */
-    delete?(row: Columns<T>): void | Promise<void>;
-  }
-
-  /** Host-side effects for a class's rows - registered with `after`. */
-  interface After<T extends Type = Type> {
-    /**
-     * Runs after a row is deleted by id, receiving it as `query` resolves it - best effort.
-     *
-     * Covers instance `delete()`, static `delete(id)` and `remove` called directly; a delete by filter skips it.
-     * Awaited before the delete resolves - inside a transaction, after commit and before `transaction` resolves, never after a rollback.
-     * A throw or rejection is logged with `console.error`, never rejecting the delete.
-     */
-    delete?(row: Columns<T>): void | Promise<void>;
   }
 
   /**
@@ -97,11 +72,11 @@ type Holder = { _active?: Promise<void> };
 
 type Codecs = ReadonlyMap<Function, Connection.Codec>;
 
-type Hook<H> = { type: Type.Class; hooks: H };
-type Hooks = { before: Set<Hook<Connection.Before<any>>>; after: Set<Hook<Connection.After<any>>> };
+type Registered = { type: Type.Class; handler: Type.On<any> };
+type Hook = "insert" | "update" | "delete";
 
 const synced = new WeakMap<Connection, Promise<unknown>>();
-const HOOKED = new WeakSet<Connection>();
+const REGISTERED = new Set<Registered>();
 const NAMED = new WeakMap<Query.Table, string>();
 const LISTED = new WeakSet<Query.Table>();
 const VIEW = {} as { of(type: Query.Table): boolean };
@@ -165,6 +140,109 @@ function ambient(type: Query.Table): Connection | undefined {
   return into;
 }
 
+function bound(type: Query.Table){
+  let own: PropertyDescriptor | undefined;
+
+  while (!(own = Object.getOwnPropertyDescriptor(type, "connection")))
+    type = Object.getPrototypeOf(type);
+
+  return own.value as Connection | undefined;
+}
+
+function hooked(connection: Connection, table: string, key: Hook){
+  const found: [Registered, Query.Table][] = [];
+
+  for (const entry of REGISTERED) {
+    const { type, handler } = entry;
+
+    if (!handler[key])
+      continue;
+
+    const types = bound(type) === connection ? [type, ...connection.using] : connection.using;
+
+    for (const used of types)
+      if ((used === type || type.isPrototypeOf(used)) && (used as Type.Class).ref === table) {
+        found.push([entry, used]);
+        break;
+      }
+  }
+
+  return found;
+}
+
+function hook(connection: Connection){
+  const { insert, update, remove } = connection;
+
+  function around<R>(key: Hook, table: string, act: () => Promise<R>, id?: Connection.Key, data?: Record<string, any>){
+    const found = hooked(connection, table, key);
+
+    return found.length ? run(found, key, table, act, id, data) : act();
+  }
+
+  async function run<R>(found: [Registered, Query.Table][], key: Hook, table: string, act: () => Promise<R>, id?: Connection.Key, data?: Record<string, any>){
+    const after: (() => unknown)[] = [];
+    const raw = id === undefined ? data : (await connection.select(table, match(found[0][1].fields.get("id")!, id), 1))[0];
+
+    if (raw)
+      for (const [{ type, handler }] of found) {
+        const args = [await row(type.fields, raw)];
+
+        if (id !== undefined && data)
+          args.push(await row(type.fields, { ...raw, ...data }));
+
+        const done = await (handler[key] as Function)(...args);
+
+        if (typeof done == "function")
+          after.push(done);
+      }
+
+    const journal = connection._journal();
+    const result = await act();
+
+    if (after.length) {
+      const settle = () => Promise.all(after.map(async done => {
+        try {
+          await done();
+        }
+        catch (error) {
+          console.error(error);
+        }
+      }));
+
+      if (journal)
+        journal.done.push(settle);
+      else
+        await settle();
+    }
+
+    return result;
+  }
+
+  Object.defineProperties(connection, {
+    insert: {
+      configurable: true,
+      writable: true,
+      value: (table: string, data: Record<string, any>, returns?: boolean, conflict?: Connection.Conflict) => (
+        around("insert", table, () => insert.call(connection, table, data, returns, conflict), undefined, data)
+      )
+    },
+    update: {
+      configurable: true,
+      writable: true,
+      value: (table: string, id: Connection.Key, data: Record<string, any>) => (
+        around("update", table, () => update.call(connection, table, id, data), id, data)
+      )
+    },
+    remove: {
+      configurable: true,
+      writable: true,
+      value: (table: string, id: Connection.Key) => (
+        around("delete", table, () => remove.call(connection, table, id), id)
+      )
+    }
+  });
+}
+
 function forget(connection: Connection){
   if (latest === connection)
     latest = undefined;
@@ -185,7 +263,6 @@ abstract class Connection extends Model {
   _active?: Promise<void>;
   _client?: object;
   _loaded = new Map<Type.Class, Map<unknown, Type>>();
-  _hooks = new Map<string, Hooks>();
 
   /**
    * Binds each class to this connection.
@@ -223,6 +300,8 @@ abstract class Connection extends Model {
       type.connection = this;
       return type;
     }));
+
+    hook(this);
 
     this.get(() => {
       latest = this;
@@ -418,103 +497,6 @@ abstract class Connection extends Model {
   }
 
   /**
-   * Gate changes to a class's rows on this connection, returning a remover.
-   *
-   * Runs only where the class is bound to this connection - a client binding the same class elsewhere never runs it.
-   * Each registration runs, in order; with any registered, a delete by id selects its row first.
-   *
-   * @example
-   * db.before(Upload, {
-   *   delete(row){
-   *     if (row.locked)
-   *       throw new Error("Upload is locked.");
-   *   }
-   * });
-   */
-  before<T extends Type>(type: Type.Class<T>, hooks: Connection.Before<T>): () => boolean {
-    return this._hook(type, "before", hooks);
-  }
-
-  /**
-   * Run host-side effects after changes to a class's rows on this connection, returning a remover.
-   *
-   * Runs only where the class is bound to this connection - a client binding the same class elsewhere never runs it.
-   * Each registration runs; with any registered, a delete by id selects its row first.
-   *
-   * @example
-   * db.after(Upload, {
-   *   async delete(row){
-   *     await bucket.delete(row.path);
-   *   }
-   * });
-   */
-  after<T extends Type>(type: Type.Class<T>, hooks: Connection.After<T>): () => boolean {
-    return this._hook(type, "after", hooks);
-  }
-
-  _hook(type: Type.Class, phase: keyof Hooks, hooks: object){
-    const { ref } = type;
-    const entry = { type, hooks };
-    let table = this._hooks.get(ref);
-
-    if (!table)
-      this._hooks.set(ref, table = { before: new Set(), after: new Set() });
-
-    const set = table[phase];
-
-    set.add(entry);
-
-    if (!HOOKED.has(this)) {
-      HOOKED.add(this);
-
-      const remove = this.remove;
-
-      Object.defineProperty(this, "remove", {
-        configurable: true,
-        value: async (table: string, id: Connection.Key) => {
-          const hooked = this._hooks.get(table);
-          const [first] = hooked ? [...hooked.before, ...hooked.after] : [];
-
-          if (!first)
-            return remove.call(this, table, id);
-
-          const { before, after } = hooked!;
-          const [raw] = await this.select(table, match(first.type.fields.get("id")!, id), 1);
-          const decode = (type: Type.Class) => row(type.fields, raw) as Promise<Columns<Type>>;
-
-          if (raw)
-            for (const { type, hooks } of before)
-              if (hooks.delete)
-                await hooks.delete(await decode(type));
-
-          const journal = this._journal();
-
-          await remove.call(this, table, id);
-
-          if (!raw)
-            return;
-
-          const run = () => Promise.all(Array.from(after, async ({ type, hooks }) => {
-            try {
-              await hooks.delete?.(await decode(type));
-            }
-            catch (error) {
-              console.error(error);
-            }
-          }));
-
-          if (journal)
-            journal.done.push(run);
-          else
-            await run();
-        }
-      });
-    }
-
-    return () => set.delete(entry as any);
-  }
-
-  /**
    * Run `fn` in a transaction - commit when it resolves, roll back and rethrow when it throws.
    *
    * Every statement inside joins without a handle - statics, `Query`, instance writes. A nested call joins the open one.
@@ -621,4 +603,4 @@ abstract class Connection extends Model {
   sync?(fix?: boolean): Promise<unknown>;
 }
 
-export { ambient, Connection, forget, LISTED, NAMED, VIEW };
+export { ambient, Connection, forget, LISTED, NAMED, REGISTERED, VIEW };

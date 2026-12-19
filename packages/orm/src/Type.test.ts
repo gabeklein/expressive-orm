@@ -4120,3 +4120,40 @@ it("will not write for an empty patch", async () => {
 
   expect(update).not.toHaveBeenCalled();
 })
+
+describe("on", () => {
+  it("will pass a setup handler to Model", async () => {
+    class Note extends Type {
+      text = str();
+    }
+
+    const didSetup = vi.fn();
+    const stop = Note.on(didSetup);
+
+    Memory.new({ Note });
+    await Note.new({ text: "a" });
+
+    expect(didSetup).toHaveBeenCalled();
+    expect(stop()).toBe(true);
+  })
+
+  it("will keep lifecycle stages beside rules", async () => {
+    class Note extends Type {
+      text = str();
+    }
+
+    const setup = vi.fn();
+    const stop = Note.on({ setup, read: { text: "a" } });
+
+    // @ts-expect-error
+    Note.on({ read: { txt: "a" } });
+
+    Memory.new({ Note });
+    await Note.new({ text: "a" });
+
+    expect(setup).toHaveBeenCalled();
+    expect(stop()).toBe(true);
+    expect(stop()).toBe(false);
+  })
+})
+

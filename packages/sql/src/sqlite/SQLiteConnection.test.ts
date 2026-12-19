@@ -1183,13 +1183,13 @@ describe("hooks", () => {
   }
 
   it("will gate and follow deletes by id", async () => {
-    const db = await TestConnection.new([Upload]);
+    await TestConnection.new([Upload]);
     const calls: unknown[] = [];
 
     for (const path of ["a.png", "b.png", "locked.png", "d.txt"])
       await Upload.insert({ path });
 
-    db.before(Upload, {
+    Upload.on({
       delete(row){
         calls.push(["before", row]);
 
@@ -1198,7 +1198,7 @@ describe("hooks", () => {
       }
     });
 
-    db.after(Upload, { delete: row => { calls.push(["after", row]) } });
+    Upload.on({ delete: row => () => { calls.push(["after", row]) } });
 
     const [loaded] = await Upload.load({ id: 1 });
 
@@ -1224,14 +1224,14 @@ describe("hooks", () => {
     await Upload.insert({ path: "a.png" });
     await Upload.insert({ path: "locked.png" });
 
-    db.before(Upload, {
+    Upload.on({
       delete(row){
         if (row.path == "locked.png")
           throw new Error("locked");
       }
     });
 
-    db.after(Upload, { delete: didDelete });
+    Upload.on({ delete: row => () => didDelete(row) });
 
     await expect(db.transaction(async () => {
       await Upload.delete(1);

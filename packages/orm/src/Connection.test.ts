@@ -1172,7 +1172,7 @@ describe("transaction", () => {
   })
 })
 
-describe("after", () => {
+describe("on delete, after", () => {
   function setup(){
     const db = Memory.new();
 
@@ -1190,11 +1190,11 @@ describe("after", () => {
   }
 
   it("will run after instance delete", async () => {
-    const { db, Upload } = setup();
+    const { Upload } = setup();
     const didDelete = vi.fn();
 
     await seed(Upload, "a.png");
-    db.after(Upload, { delete: didDelete });
+    Upload.on({ delete: row => () => didDelete(row) });
 
     const upload = await Upload.get(1);
 
@@ -1205,11 +1205,11 @@ describe("after", () => {
   })
 
   it("will run after static delete by id", async () => {
-    const { db, Upload } = setup();
+    const { Upload } = setup();
     const didDelete = vi.fn();
 
     await seed(Upload, "a.png", "b.png");
-    db.after(Upload, { delete: didDelete });
+    Upload.on({ delete: row => () => didDelete(row) });
 
     await Upload.delete(2);
 
@@ -1221,7 +1221,7 @@ describe("after", () => {
     const didDelete = vi.fn();
 
     await seed(Upload, "a.png");
-    db.after(Upload, { delete: didDelete });
+    Upload.on({ delete: row => () => didDelete(row) });
 
     await db.remove("upload", 1);
 
@@ -1233,7 +1233,7 @@ describe("after", () => {
     const didDelete = vi.fn();
 
     await seed(Upload, "a.png", "b.png", "c.txt");
-    db.after(Upload, { delete: didDelete });
+    Upload.on({ delete: row => () => didDelete(row) });
 
     void db.select;
     const select = vi.spyOn(db, "select");
@@ -1259,7 +1259,7 @@ describe("after", () => {
 
     await User.insert({ name: "Gabe" });
     await File.insert({ owner: 1 });
-    db.after(File, { delete: didDelete });
+    File.on({ delete: row => () => didDelete(row) });
 
     await File.delete(1);
 
@@ -1267,12 +1267,12 @@ describe("after", () => {
   })
 
   it("will await the handler", async () => {
-    const { db, Upload } = setup();
+    const { Upload } = setup();
     const done = vi.fn();
 
     await seed(Upload, "a.png");
-    db.after(Upload, {
-      async delete(){
+    Upload.on({
+      delete: () => async () => {
         await new Promise(resolve => setTimeout(resolve, 1));
         done();
       }
@@ -1284,14 +1284,14 @@ describe("after", () => {
   })
 
   it("will run every registration", async () => {
-    const { db, Upload } = setup();
+    const { Upload } = setup();
     const first = vi.fn();
     const second = vi.fn();
 
     await seed(Upload, "a.png");
-    db.after(Upload, { delete: first });
-    db.after(Upload, { delete: second });
-    db.after(Upload, {});
+    Upload.on({ delete: row => () => first(row) });
+    Upload.on({ delete: row => () => second(row) });
+    Upload.on({});
 
     await Upload.delete(1);
 
@@ -1305,7 +1305,7 @@ describe("after", () => {
 
     await seed(Upload, "a.png", "b.png");
 
-    const release = db.after(Upload, { delete: didDelete });
+    const release = Upload.on({ delete: row => () => didDelete(row) });
 
     expect(release()).toBe(true);
 
@@ -1334,10 +1334,10 @@ describe("after", () => {
   })
 
   it("will not run for a missing row", async () => {
-    const { db, Upload } = setup();
+    const { Upload } = setup();
     const didDelete = vi.fn();
 
-    db.after(Upload, { delete: didDelete });
+    Upload.on({ delete: row => () => didDelete(row) });
 
     await Upload.delete(1);
 
@@ -1345,14 +1345,14 @@ describe("after", () => {
   })
 
   it("will log and not reject when a handler throws", async () => {
-    const { db, Upload } = setup();
+    const { Upload } = setup();
     const error = vi.spyOn(console, "error").mockImplementation(() => {});
     const after = vi.fn();
     const thrown = new Error("nope");
 
     await seed(Upload, "a.png");
-    db.after(Upload, { delete(){ throw thrown } });
-    db.after(Upload, { delete: after });
+    Upload.on({ delete: () => () => { throw thrown } });
+    Upload.on({ delete: row => () => after(row) });
 
     await expect(Upload.delete(1)).resolves.toBeUndefined();
 
@@ -1368,7 +1368,7 @@ describe("after", () => {
     const didDelete = vi.fn();
 
     await seed(Upload, "a.png", "b.png");
-    db.after(Upload, { delete: didDelete });
+    Upload.on({ delete: row => () => didDelete(row) });
 
     await db.transaction(async () => {
       await Upload.delete(1);
@@ -1384,7 +1384,7 @@ describe("after", () => {
     const didDelete = vi.fn();
 
     await seed(Upload, "a.png");
-    db.after(Upload, { delete: didDelete });
+    Upload.on({ delete: row => () => didDelete(row) });
 
     await expect(db.transaction(async () => {
       await Upload.delete(1);
@@ -1399,8 +1399,8 @@ describe("after", () => {
     const { db, Upload } = setup();
 
     await seed(Upload, "a.png", "a.png.thumb");
-    db.after(Upload, {
-      async delete({ path }){
+    Upload.on({
+      delete: ({ path }) => async () => {
         const [thumb] = await Upload.query({ path: `${path}.thumb` });
         await Upload.delete(thumb.id);
       }
@@ -1417,8 +1417,8 @@ describe("after", () => {
     const done = vi.fn();
 
     await seed(Upload, "a.png");
-    db.after(Upload, {
-      async delete(){
+    Upload.on({
+      delete: () => async () => {
         await new Promise(resolve => setTimeout(resolve, 1));
         done();
         throw new Error("nope");
@@ -1435,7 +1435,7 @@ describe("after", () => {
   })
 
   it("will not run for another connection", async () => {
-    const { db, Upload } = setup();
+    const { Upload } = setup();
     const other = Memory.new();
     const didDelete = vi.fn();
 
@@ -1446,7 +1446,7 @@ describe("after", () => {
     }
 
     await Shared.insert({ path: "a.png" });
-    db.after(Upload, { delete: didDelete });
+    Upload.on({ delete: row => () => didDelete(row) });
 
     await Shared.delete(1);
 
@@ -1454,7 +1454,7 @@ describe("after", () => {
   })
 })
 
-describe("before", () => {
+describe("on delete", () => {
   function setup(){
     const db = Memory.new();
 
@@ -1467,11 +1467,11 @@ describe("before", () => {
   }
 
   it("will run before the row is removed", async () => {
-    const { db, Upload } = setup();
+    const { Upload } = setup();
     let count: number | undefined;
 
     await Upload.insert({ path: "a.png" });
-    db.before(Upload, {
+    Upload.on({
       async delete(row){
         expect(row).toEqual({ id: 1, path: "a.png" });
         count = await Upload.count();
@@ -1485,12 +1485,12 @@ describe("before", () => {
   })
 
   it("will cancel an instance delete", async () => {
-    const { db, Upload } = setup();
+    const { Upload } = setup();
     const didDelete = vi.fn();
 
     await Upload.insert({ path: "a.png" });
-    db.before(Upload, { delete(){ throw new Error("locked") } });
-    db.after(Upload, { delete: didDelete });
+    Upload.on({ delete(){ throw new Error("locked") } });
+    Upload.on({ delete: row => () => didDelete(row) });
 
     const upload = await Upload.get(1);
 
@@ -1506,8 +1506,8 @@ describe("before", () => {
     const later = vi.fn();
 
     await Upload.insert({ path: "a.png" });
-    db.before(Upload, { async delete(){ throw new Error("locked") } });
-    db.before(Upload, { delete: later });
+    Upload.on({ async delete(){ throw new Error("locked") } });
+    Upload.on({ delete: later });
 
     await expect(Upload.delete(1)).rejects.toThrow("locked");
     await expect(db.remove("upload", 1)).rejects.toThrow("locked");
@@ -1517,14 +1517,14 @@ describe("before", () => {
   })
 
   it("will run before after, in order", async () => {
-    const { db, Upload } = setup();
+    const { Upload } = setup();
     const calls: string[] = [];
 
     await Upload.insert({ path: "a.png" });
-    db.after(Upload, { delete: () => { calls.push("after") } });
-    db.before(Upload, { delete: () => { calls.push("before 1") } });
-    db.before(Upload, {});
-    db.before(Upload, { delete: () => { calls.push("before 2") } });
+    Upload.on({ delete: () => () => { calls.push("after") } });
+    Upload.on({ delete: () => { calls.push("before 1") } });
+    Upload.on({});
+    Upload.on({ delete: () => { calls.push("before 2") } });
 
     await Upload.delete(1);
 
@@ -1540,7 +1540,7 @@ describe("before", () => {
     }
 
     await Note.insert({ text: "hi" });
-    db.before(Upload, { delete: vi.fn() });
+    Upload.on({ delete: vi.fn() });
 
     void db.select;
     const select = vi.spyOn(db, "select");
@@ -1552,10 +1552,10 @@ describe("before", () => {
   })
 
   it("will skip a missing row", async () => {
-    const { db, Upload } = setup();
+    const { Upload } = setup();
     const didDelete = vi.fn();
 
-    db.before(Upload, { delete: didDelete });
+    Upload.on({ delete: didDelete });
 
     await Upload.delete(1);
 
@@ -1569,8 +1569,8 @@ describe("before", () => {
 
     await Upload.insert({ path: "a.png" });
 
-    const stopBefore = db.before(Upload, { delete: gate });
-    const stopAfter = db.after(Upload, { delete: effect });
+    const stopBefore = Upload.on({ delete: gate });
+    const stopAfter = Upload.on({ delete: row => () => effect(row) });
 
     expect(stopBefore()).toBe(true);
     expect(stopAfter()).toBe(true);
@@ -1586,11 +1586,11 @@ describe("before", () => {
   })
 
   it("will not run for a delete by filter", async () => {
-    const { db, Upload } = setup();
+    const { Upload } = setup();
     const gate = vi.fn();
 
     await Upload.insert({ path: "a.png" });
-    db.before(Upload, { delete: gate });
+    Upload.on({ delete: gate });
 
     await Upload.delete({ path: "a.png" });
 
@@ -1603,13 +1603,13 @@ describe("before", () => {
 
     await Upload.insert({ path: "a.png" });
     await Upload.insert({ path: "b.png" });
-    db.before(Upload, {
+    Upload.on({
       delete(row){
         if (row.path == "b.png")
           throw new Error("locked");
       }
     });
-    db.after(Upload, { delete: effect });
+    Upload.on({ delete: row => () => effect(row) });
 
     await expect(db.transaction(async () => {
       await Upload.delete(1);
@@ -1625,8 +1625,8 @@ describe("before", () => {
     const calls: string[] = [];
 
     await Upload.insert({ path: "a.png" });
-    db.before(Upload, { delete: () => { calls.push("before") } });
-    db.after(Upload, { delete: () => { calls.push("after") } });
+    Upload.on({ delete: () => { calls.push("before") } });
+    Upload.on({ delete: () => () => { calls.push("after") } });
 
     await db.transaction(async () => {
       await Upload.delete(1);
@@ -1636,3 +1636,72 @@ describe("before", () => {
     expect(calls).toEqual(["before", "inside", "after"]);
   })
 })
+
+describe("on insert and update", () => {
+  function setup(){
+    class Stored extends Type {
+      path = str();
+    }
+
+    class Upload extends Stored {
+      static table = "upload";
+      size = num();
+    }
+
+    const db = Memory.new({ Upload });
+    const calls: unknown[] = [];
+
+    return { db, calls, Stored, Upload };
+  }
+
+  it("will run a parent's hooks around an insert", async () => {
+    const { db, calls, Stored, Upload } = setup();
+
+    Stored.on({
+      insert(row){
+        if (row.path == "bad")
+          throw new Error("nope");
+
+        calls.push(row);
+
+        return () => { calls.push("inserted") };
+      }
+    });
+
+    await Upload.insert({ path: "a", size: 1 });
+    await expect(Upload.insert({ path: "bad", size: 1 })).rejects.toThrow("nope");
+
+    expect(calls).toEqual([{ path: "a" }, "inserted"]);
+    await expect(db.select("upload", [])).resolves.toEqual([{ id: 1, path: "a", size: 1 }]);
+  })
+
+  it("will run around an update by id with the row before and after", async () => {
+    const { db, calls, Upload } = setup();
+
+    await Upload.insert({ path: "a", size: 1 });
+
+    const stop = Upload.on({
+      update(row, next){
+        if (next.size > 9)
+          throw new Error("too big");
+
+        calls.push([row.size, next.size, next.path]);
+
+        return () => { calls.push("updated") };
+      }
+    });
+
+    await Upload.update(1, { size: 2 });
+    await expect(Upload.update(1, { size: 10 })).rejects.toThrow("too big");
+    await Upload.update(5, { size: 3 });
+
+    expect(calls).toEqual([[1, 2, "a"], "updated"]);
+    await expect(db.select("upload", [])).resolves.toEqual([{ id: 1, path: "a", size: 2 }]);
+
+    expect(stop()).toBe(true);
+    await Upload.update(1, { size: 10 });
+
+    expect(calls).toHaveLength(2);
+  })
+})
+
