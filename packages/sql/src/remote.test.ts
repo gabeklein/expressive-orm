@@ -169,7 +169,7 @@ describe("remote", () => {
 
     const [found] = await client.Claim.query({ due: day });
 
-    expect(sent).toHaveBeenLastCalledWith("select", ["claim", [["due", "=", text]], null, 0]);
+    expect(sent).toHaveBeenLastCalledWith("select", ["claim", [["due", "=", text], ["id", "desc", null]], null, 0]);
     expect(found.due).toEqual(day);
 
     const entity = await client.Claim.get(1);

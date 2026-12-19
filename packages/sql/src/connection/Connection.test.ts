@@ -88,9 +88,9 @@ describe("floor", () => {
     await Foo.query({ rank: notEqual(null) });
 
     expect(db.log.map(([sql]) => sql.slice(sql.indexOf("WHERE")))).toEqual([
-      "WHERE `foo`.`rank` IS NULL",
-      "WHERE `foo`.`rank` IS NULL",
-      "WHERE `foo`.`rank` IS NOT NULL"
+      "WHERE `foo`.`rank` IS NULL ORDER BY `foo`.`id` desc",
+      "WHERE `foo`.`rank` IS NULL ORDER BY `foo`.`id` desc",
+      "WHERE `foo`.`rank` IS NOT NULL ORDER BY `foo`.`id` desc"
     ]);
   })
 

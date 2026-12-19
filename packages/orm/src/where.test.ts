@@ -23,12 +23,12 @@ it.each([
   ["notEqual", where.notEqual(25), [1]],
   ["greaterThan", where.greaterThan(25), [1]],
   ["lessThan", where.lessThan(30), [2]],
-  ["greaterThanOrEqual", where.greaterThanOrEqual(25), [1, 2]],
+  ["greaterThanOrEqual", where.greaterThanOrEqual(25), [2, 1]],
   ["lessThanOrEqual", where.lessThanOrEqual(25), [2]],
-  ["isIn", where.isIn([25, 30]), [1, 2]],
+  ["isIn", where.isIn([25, 30]), [2, 1]],
   ["notIn", where.notIn([25]), [1]],
   ["isNull", where.isNull(), [3]],
-  ["notNull", where.notNull(), [1, 2]],
+  ["notNull", where.notNull(), [2, 1]],
   ["asc", where.asc(), [3, 2, 1]],
   ["desc", where.desc(), [1, 2, 3]]
 ])("will filter by %s", async (_, condition, expected) => {
