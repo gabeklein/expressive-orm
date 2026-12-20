@@ -493,6 +493,34 @@ first.get(({ editor }) => {
 const editor = await first.get(async ($) => $.editor);
 ```
 
+### Lists
+
+`list(() => source)` is a field, on any Model, holding the entities of a query or a class as an array that follows them.
+
+```ts
+import { Model } from '@expressive/mvc';
+import { list } from '@expressive/sql';
+
+class AuthorPage extends Model {
+  author = set<Author>();
+  drafts = list(() => this.author.posts.query({ title: isLike("Draft%") }));
+  everyone = list(() => Author);
+}
+
+const page = AuthorPage.new({ author });
+
+page.get(({ drafts }) => {
+  console.log(drafts.length, drafts[0]?.title);
+});
+
+await page.drafts.insert({ title: "Draft two" }); // author filled, added first
+await page.drafts[0].delete();                    // leaves the list
+```
+
+The factory runs once, on first read, with `this` as the instance - so a filter can read a field, a subclass's override included - and the field suspends until its entities load. A falsy result leaves the field `null`. The value is a `Type.List`: a real array - `length`, indexes, `map`, `reduce`, `Array.isArray` - and the same one for the life of the field. Methods that return an array return a plain one.
+
+A change to a member updates whatever read its slot, and a deleted member leaves. `insert(values)` creates the entity through the source - a query's plain values filled, as its own `insert` does - and puts it first; `insert(entity)` adds one as it is, whether or not it matches. A rejected insert leaves the list as it was. Nothing else joins: a row written elsewhere shows only in a new list.
+
 ## Query
 
 `Query` builds a statement from a callback. `where(Class)` adds a table and returns its columns, `where(column)` a condition; the return value is the selection.

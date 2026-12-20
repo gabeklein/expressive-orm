@@ -227,6 +227,21 @@ Entities are Models - observe them as in `expressive-mvc`. Await a lazy relation
 const editor = await post.get(async ($) => $.editor);
 ```
 
+To show rows in a Model or component, hold them with `list` - not a hand-rolled array plus reloads:
+
+```ts
+class AuthorPage extends Model {
+  author = set<Author>();
+  drafts = list(() => this.author.posts.query({ draft: true }));
+  authors = list(() => Author);
+}
+```
+
+- `list(() => source)` takes a factory returning a `Type.Query` or a class; it runs once on first read with `this` as the instance, and the field suspends until loaded. A falsy result makes the field `null` for good.
+- The value is a `Type.List<T>` - a real array, one object for the field's life. A member's change updates readers of its slot; a deleted member leaves. `map` / `filter` return plain arrays.
+- `list.insert(values)` creates through the source (a query's plain values filled) and adds first; `list.insert(entity)` adds an existing entity as it is. A failed insert changes nothing.
+- It is not a live query - rows written elsewhere don't join, and filters aren't re-checked when a member changes. Put filter, order and limit in the query the factory returns; the factory must return the query itself, not `await` it.
+
 ## Errors
 
 | Message | Cause |
