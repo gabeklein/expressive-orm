@@ -27,16 +27,16 @@ Two lazy reads, one per kind of result: `where` gives entities, `query` gives ro
 2. **Keyset paging** (#114). `more()`, a row as `from`, no numeric offset; limit `0` empty, `Infinity` every match.
 3. **Extend and insert** (#132). `query`, `load`, `one`, `count`, `insert` on the value; the order rule; `many()` returns a query. Steps 5 and 6 revise the last two before release.
 
-`list(factory)` (#134) is not shipping. Its held-array code becomes the internals of step 4; the PR closes when step 4 opens.
+`list(factory)` (#134, closed) does not ship. Its held-array code is the internals of step 4.
 
 ## Steps
 
 Each is its own PR into `main`.
 
-4. **`where`.** `Class.where(filter, limit?)` returns a `Type.List` - the lazy entity list.
+4. **`where`** (#136, open). `Class.where(filter, limit?)` returns a `Type.List` - the lazy entity list.
 5. **Relations are lists.** `many()` returns that list, kept per entity.
 6. **Align the row query.** `Type.Query` gains `where`, loses its unreleased `load`; a contradicting `insert` throws. `Class.load` is marked deprecated.
-7. **Declared filter and order.** `many(Class, filter)` - needs sign-off.
+7. **Declared filter and order.** `many(Class, filter)`.
 8. **Docs.** README and skill lead with `where`; `query` is the row read.
 9. **App migration.**
 
@@ -65,7 +65,7 @@ Following is weak. Each member's listener holds a `WeakRef` to the list and remo
 - `insert` throws on a value contradicting a filled key, on a query and a list alike. Replaces "the query wins silently".
 - `Class.load` stays as released, a plain array, marked `@deprecated` towards `await Class.where(filter, limit)`.
 
-### Declared filter and order (step 7) - needs sign-off
+### Declared filter and order (step 7)
 
 ```ts
 payments = many(CollectionPayment, { date: desc() });
@@ -151,9 +151,7 @@ const claimant = await claim.claimants.one({ id: asc() });
 
 ## Open
 
-- `many(Class, filter)` - step 7's surface.
-- The type's name. Proposed: `Type.List<T, K>`, with `Many` its alias.
-- Where an inserted member goes. "First" suits the newest-first default but not `asc()` or a backdated row. Proposed: by the list's order when that order is one column, otherwise first.
+- A read of `length` awaits nothing on the server: `where` needs `WeakRef` and `FinalizationRegistry` in the runtime - confirm the app's targets have both.
 
 ## Later
 
@@ -178,6 +176,8 @@ const claimant = await claim.claimants.one({ id: asc() });
 6. `count` and `one` are members of the lazy values, and stay as statics.
 7. The row value is `Type.Query<T>`; the filter object is `Type.Filter<T>`.
 8. No numeric offset on `query`. Resume is a row, or `more()`.
+9. The type is `Type.List<T, K>`; `Many` becomes its alias. `many(Class, filter)` is approved.
+10. An inserted member goes where the list's order puts it when that order is one property, first otherwise.
 
 ## Public surface
 
@@ -187,9 +187,9 @@ const claimant = await claim.claimants.one({ id: asc() });
 | keyset batches, `more()`, row `from`; no numeric offset | breaking: offset gone | #114 |
 | `query`, `one`, `count`, `insert` on a `Type.Query` | new members | #132 |
 | default newest-first order kept under a filter | breaking: order of filtered reads | #132 |
-| `Class.where(filter, limit?)` and `Type.List<T, K>` | new static, new type | step 4 |
+| `Class.where(filter, limit?)` and `Type.List<T, K>` | new static, new type | #136 |
 | `many()` holds a `Type.List`; `Many` is its alias | breaking: a relation is an array, not an object of methods | step 5 |
 | `Type.Query.where`; `Type.Query.load` removed | unreleased surface revised | step 6 |
 | `insert` through a scope throws on a contradiction | unreleased behaviour revised | step 6 |
 | `Class.load` deprecated | deprecation | step 6 |
-| `many(Class, filter)` | new parameter | step 7, needs sign-off |
+| `many(Class, filter)` | new parameter | step 7 |
