@@ -34,7 +34,7 @@ Two lazy reads, one per kind of result: `where` gives entities, `query` gives ro
 Each is its own PR into `main`.
 
 4. **`where`** (#136, open). `Class.where(filter, limit?)` returns a `Type.List` - the lazy entity list.
-5. **Relations are lists.** `many()` returns that list, kept per entity.
+5. **Relations are lists** (#137, on #136, open). `many()` returns that list, kept per entity.
 6. **Align the row query.** `Type.Query` gains `where`, loses its unreleased `load`; a contradicting `insert` throws. `Class.load` is marked deprecated.
 7. **Declared filter and order.** `many(Class, filter)`.
 8. **Docs.** README and skill lead with `where`; `query` is the row read.
@@ -56,7 +56,7 @@ Following is weak. Each member's listener holds a `WeakRef` to the list and remo
 ### Relations are lists (step 5)
 
 - `attorney.payments` is `Payment.where({ attorney })`, built once per entity. Reading the field selects nothing.
-- `Many<T, K>` becomes an alias of `Type.List<T, K>`. It keeps `load` as a deprecated member, since relations released with it.
+- `Many<T, K>` extends `Type.List<T, K>` and `PromiseLike` of it - an interface, since an alias resolved circularly for a class with two relations to another. It keeps `load` as a deprecated member, since relations released with it.
 - `set(() => this.attorney.payments)` on a view waits for the load; `set(..., true)` loads when the view is created. On a `Type` the same field is not a column, and eager there costs a select per entity.
 
 ### Align the row query (step 6)
