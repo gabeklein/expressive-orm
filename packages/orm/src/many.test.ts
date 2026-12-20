@@ -112,7 +112,6 @@ describe("many", () => {
     expect(loaded).toBe(profiles);
     expect(loaded.map(p => p.bio)).toEqual(["Writer", "Dev"]);
     expect(loaded[0]).toBe(await Profile.get(loaded[0].id));
-    expect(String(profiles.query())).toBe("from Profile\nwhere user = 1\norder id desc");
   });
 
   it("will follow an insert and a delete", async () => {
@@ -138,10 +137,10 @@ describe("many", () => {
     expect(devs).not.toBe(gabe.profiles);
   });
 
-  it("will insert through a narrower query", async () => {
+  it("will insert through a narrower list", async () => {
     await ready;
     const alice = await User.get(2);
-    const drafts = alice.profiles.query({ bio: "Draft" });
+    const drafts = alice.profiles.where({ bio: "Draft" });
     const profile = await drafts.insert({});
 
     expect(profile.columns).toMatchObject({ user: 2, bio: "Draft" });

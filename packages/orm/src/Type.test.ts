@@ -1356,11 +1356,6 @@ describe("batches", () => {
       boss = str(optional);
     }
 
-    class Admin extends User {
-      static table = "user";
-      static subset = { boss: "root" };
-    }
-
     const ready = (async () => {
       for (const name of ["A", "B", "C"])
         await User.insert({ name });
@@ -1404,55 +1399,16 @@ describe("batches", () => {
       await User.delete(id);
     })
 
-    it("will read more after its latest batch", async () => {
-      await ready;
-      const select = spy();
-      const users = User.query({ id: asc() }, 2);
-
-      await users;
-      await users;
-
-      expect(names(await users.more())).toEqual(["C"]);
-      expect(select).toHaveBeenCalledTimes(3);
-    })
-
     it("will be a thenable Query", async () => {
       await ready;
       const users = User.query({ name: "A" });
 
-      expectTypeOf(users).toEqualTypeOf<Type.Query<User, "name">>();
+      expectTypeOf(users).toEqualTypeOf<Type.Query<User>>();
       expect(users).not.toBeInstanceOf(Promise);
       expect(users).toBeInstanceOf(Query);
       expect(Object.prototype.toString.call(users)).toBe("[object Query]");
       expect(names(await (async () => users)())).toEqual(["A"]);
       expect(names(await Promise.all([users]).then(([rows]) => rows))).toEqual(["A"]);
-    })
-
-    it("will outline the read", async () => {
-      await ready;
-      const [first] = await User.query({ id: asc() }, 1);
-
-      expect(String(User.query())).toBe("from User\norder id desc");
-      expect(String(User.query({ id: asc() }, 0))).toBe("from User\norder id asc\nlimit 0");
-      expect(String(User.query({ id: asc() }, Infinity))).toBe("from User\norder id asc");
-      expect(String(User.query({ name: "A", boss: isNull(), id: asc() }, 2))).toBe(
-        'from User\nwhere name = "A"\nwhere boss IS NULL\norder id asc\nlimit 2'
-      );
-      expect(String(User.query({ name: isIn(["A", "B"]) }, 2, first))).toBe(
-        'from User\nwhere name IN ["A","B"]\norder id desc\nlimit 2\nafter 1'
-      );
-      expect(String(Admin.query({ name: "A" }))).toBe('from Admin\nwhere name = "A"\nwhere boss = "root"\norder id desc');
-
-      class Tag extends connect() {
-        id = key({ datatype: "text" });
-      }
-
-      expect(String(Tag.query())).toBe("from Tag");
-
-      const select = spy();
-
-      expect(String(User.query({ id: asc() }, 2).more())).toBe("from User\norder id asc\nlimit 2");
-      expect(select).not.toHaveBeenCalled();
     })
 
     it("will resume after a row without a limit", async () => {
@@ -1625,56 +1581,6 @@ describe("keyset", () => {
     })()).rejects.toThrow("Pick.query() cannot resume after a row without kind, id.");
   })
 
-  describe("more", () => {
-    class User extends connect() {
-      name = str();
-    }
-
-    const ready = (async () => {
-      for (const name of ["A", "B", "C", "D", "E"])
-        await User.insert({ name });
-    })();
-
-    it("will read the next batch", async () => {
-      await ready;
-      const first = User.query({ id: asc() }, 2);
-      const second = first.more();
-
-      expect(names(await first)).toEqual(["A", "B"]);
-      expect(names(await second)).toEqual(["C", "D"]);
-      expect(names(await second.more())).toEqual(["E"]);
-      expect(await second.more().more()).toEqual([]);
-    })
-
-    it("will iterate from the next batch", async () => {
-      await ready;
-
-      expect(await collect(User.query({ id: asc() }, 2).more())).toEqual([["C", "D"], ["E"]]);
-    })
-
-    it("will be empty after a short or unlimited batch", async () => {
-      await ready;
-
-      expect(await User.query({ id: asc() }, 5).more()).toEqual([]);
-      expect(await User.query({ id: asc() }).more()).toEqual([]);
-      expect(await User.query({ id: asc() }, Infinity).more()).toEqual([]);
-      expect(await collect(User.query({ name: "Z" }, 2).more())).toEqual([]);
-    })
-
-    it("will reject with the batch before", async () => {
-      class Broken extends connect() {
-        name = str();
-      }
-
-      Object.defineProperty(Broken.connection, "select", { value: () => Promise.reject(new Error("down")) });
-
-      const first = Broken.query(undefined, 2);
-
-      await expect(first).rejects.toThrow("down");
-      await expect(first.more()).rejects.toThrow("down");
-    })
-  })
-
   describe("resume", () => {
     class Post extends connect() {
       name = str();
@@ -1815,39 +1721,6 @@ describe("query value", () => {
   })
 
   describe("reads", () => {
-    it("will load its entities", async () => {
-      const { ann } = await ready;
-      const posts = Post.query({ author: ann.id, id: asc() }, 2);
-      const loaded = await posts.load();
-
-      expect(titles(loaded)).toEqual(["A", "B"]);
-      expect(loaded[0]).toBeInstanceOf(Post);
-      expect(loaded[0]).toBe(await Post.get(loaded[0].id));
-      expect(titles(await posts.load({ kind: "note" }))).toEqual(["A", "B"]);
-      expect(titles(await posts.load({}, 1, 1))).toEqual(["B"]);
-    })
-
-    it("will not load resuming after a row", async () => {
-      await ready;
-      const [first] = await Post.query({ id: asc() }, 1);
-      const rest = Post.query({ id: asc() }, 2, first);
-
-      await expect(rest.load()).rejects.toThrow("Post.query() resumed after a row needs an offset to load.");
-      expect(titles(await rest.load({}, 2, 0))).toEqual(["A", "B"]);
-    })
-
-    it("will load nothing for a limit of 0, every match for Infinity", async () => {
-      await ready;
-      const select = spy();
-      const none = Post.query({ id: asc() }, 0);
-
-      expect(await none.load()).toEqual([]);
-      expect(await Post.query({ id: asc() }, 2).load({}, 0)).toEqual([]);
-      expect(select).not.toHaveBeenCalled();
-      expect(titles(await none.load({}, Infinity))).toEqual(["A", "B", "C", "D"]);
-      expect(titles(await Post.query({ id: asc() }, Infinity).load())).toEqual(["A", "B", "C", "D"]);
-    })
-
     it("will limit the class's load the same way", async () => {
       await ready;
       const select = spy();
@@ -1857,62 +1730,69 @@ describe("query value", () => {
       expect(titles(await Post.load({ id: asc() }, Infinity))).toEqual(["A", "B", "C", "D"]);
       expect(titles(await Post.load({ id: asc() }, Infinity, 2))).toEqual(["C", "D"]);
     })
-
-    it("will find one entity", async () => {
-      const { ann } = await ready;
-      const posts = Post.query({ author: ann.id });
-
-      expect((await posts.one()).title).toBe("C");
-      expect((await posts.one({ kind: "note" })).title).toBe("B");
-      expect(await posts.one({ title: "D" }, false)).toBeUndefined();
-      await expect(posts.one({ title: "D" })).rejects.toThrow("No Post found");
-    })
-
-    it("will count its rows", async () => {
-      const { ann } = await ready;
-      const posts = Post.query({ author: ann.id, id: asc() }, 1);
-
-      expect(await posts.count()).toBe(3);
-      expect(await posts.count({ kind: "note" })).toBe(2);
-    })
   })
 
   describe("insert", () => {
     it("will fill plain values", async () => {
       const { bob } = await ready;
-      const essays = Post.query({ author: await Author.get(bob.id), kind: equal("essay") });
-      const post = essays.insert({ title: "E" });
+      const essays = Post.where({ author: await Author.get(bob.id), kind: equal("essay") });
+      const post = await essays.insert({ title: "E" });
 
-      expectTypeOf(essays).toEqualTypeOf<Type.Query<Post, "author">>();
+      expectTypeOf(essays).toMatchTypeOf<Type.List<Post, "author">>();
       expect(post).toBeInstanceOf(Post);
-      expect((await post).columns).toMatchObject({ title: "E", author: bob.id, kind: "essay", rank: 0 });
+      expect(post.columns).toMatchObject({ title: "E", author: bob.id, kind: "essay", rank: 0 });
 
       await post.delete();
     })
 
     it("will fill through a narrower query", async () => {
       const { bob } = await ready;
-      const ranked = Post.query({ author: bob.id }).query({ rank: 9 });
+      const ranked = Post.where({ author: bob.id }).where({ rank: 9 });
       const post = await ranked.insert({ title: "F" });
 
-      expectTypeOf(ranked).toEqualTypeOf<Type.Query<Post, "author" | "rank">>();
+      expectTypeOf(ranked).toMatchTypeOf<Type.List<Post, "author" | "rank">>();
       expect(post.columns).toMatchObject({ author: bob.id, rank: 9 });
 
       await post.delete();
     })
 
-    it("will keep its value over a given one", async () => {
+    it("will throw for a value its filter contradicts", async () => {
       const { ann, bob } = await ready;
-      const post = await Post.query({ author: bob.id }).insert({ title: "G", author: ann.id });
+      const posts = Post.where({ author: bob.id, kind: "note" });
 
-      expect(post.columns.author).toBe(bob.id);
+      await expect(posts.insert({ title: "G", author: ann.id })).rejects.toThrow("Post.insert() was given author, which its filter sets to another value.");
+      await expect((await posts).insert({ title: "G", kind: "essay" })).rejects.toThrow("Post.insert() was given kind");
+      expect(await Post.count({ title: "G" })).toBe(0);
+    })
 
-      await post.delete();
+    it("will accept a value its filter already sets", async () => {
+      const { bob } = await ready;
+      const entity = await Author.get(bob.id);
+      const byId = await Post.where({ author: bob.id, kind: "note" }).insert({ title: "G", author: entity, kind: "note" });
+      const byEntity = await Post.where({ author: entity }).insert({ title: "G", author: bob });
+
+      expect(byId.columns.author).toBe(bob.id);
+      expect(byEntity.columns.author).toBe(bob.id);
+
+      await byId.delete();
+      await byEntity.delete();
+    })
+
+    it("will compare a date by its time", async () => {
+      class Visit extends connect() {
+        at = date();
+      }
+
+      const at = new Date("2026-01-02T03:04:05Z");
+      const visit = await Visit.where({ at }).insert({ at: new Date(at.getTime()) });
+
+      expect(visit.at.getTime()).toBe(at.getTime());
+      await expect(Visit.where({ at }).insert({ at: new Date(0) })).rejects.toThrow("Visit.insert() was given at");
     })
 
     it("will fill a relation from a row", async () => {
       const { bob } = await ready;
-      const post = await Post.query({ author: bob }).insert({ title: "H" });
+      const post = await Post.where({ author: bob }).insert({ title: "H" });
 
       expect(post.columns.author).toBe(bob.id);
 
@@ -1921,7 +1801,7 @@ describe("query value", () => {
 
     it("will not fill from other conditions", async () => {
       const { ann } = await ready;
-      const posts = Post.query({
+      const posts = Post.where({
         author: { name: "Ann" },
         title: isLike("%"),
         kind: ["note", notNull()],
@@ -1940,7 +1820,7 @@ describe("query value", () => {
 
     it("will insert as the class without a filter", async () => {
       const { bob } = await ready;
-      const post = await Post.query().insert({ title: "K", author: bob.id });
+      const post = await Post.where(true).insert({ title: "K", author: bob.id });
 
       expect(post.columns).toMatchObject({ title: "K", kind: "note" });
 
@@ -1950,9 +1830,9 @@ describe("query value", () => {
     it("will not fill from a wide filter", async () => {
       const { bob } = await ready;
       const filter: Type.Filter<Post> = { author: bob.id };
-      const posts = Post.query(filter);
+      const posts = Post.where(filter);
 
-      expectTypeOf(posts).toEqualTypeOf<Type.Query<Post, never>>();
+      expectTypeOf(await posts).toEqualTypeOf<Type.List<Post, never>>();
 
       const post = await posts.insert({ title: "J", author: bob.id });
 
