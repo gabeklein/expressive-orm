@@ -65,12 +65,13 @@ await attorney.payments.count()
 - One list per entity and field, for the entity's life. Reading the field returns it without a select.
 - A read of `length` or an index loads it. Until loaded that read suspends, as a lazy `one()` does - an effect or component waits; outside one it throws the promise. Array methods and iteration read `length`, so they suspend too.
 - `query`, `load`, `one`, `count` and `insert` never load the list. An `insert` before it is loaded adds nothing to hold - the load will select the row.
-- Not a thenable. `await attorney.payments` resolves the list object itself, loaded or not; a list can't resolve to itself, so entities come from `load()` and rows from `query()`.
+- Awaitable until loaded. `await attorney.payments` loads it and resolves the same list; once loaded it has no `then`, which is what lets it resolve to itself. Awaiting never gives rows - those come from `query()`.
+- So `set(() => this.attorney.payments)` on a view waits for the load, and `set(..., true)` loads it when the view is created rather than on first read. The same field works on a `Type` and is not a column - eager there costs a select per entity loaded.
 - Membership is as `list`: its own `insert` and its members' deletes. A row written elsewhere, or a member whose relation is reassigned, is not followed.
 - `list(() => this.attorney.payments)` returns that same list once loaded, so pages migrate one field at a time.
 - The held-array code moves out of `list.ts` to be shared; `list()` keeps its behaviour.
 
-Checked against the built dist with a prototype: the field reads without a select, `one()` and `insert()` leave the list unloaded, an effect on the entity waits for the load and runs again on insert, `map` returns a plain array, and `JSON.stringify(entity)` omits the field.
+Checked against the built dist with a prototype: the field reads without a select, `one()` and `insert()` leave the list unloaded, an effect on the entity waits for the load and runs again on insert, `map` returns a plain array, `JSON.stringify(entity)` omits the field, awaiting resolves the loaded list with one select, and `set` over the field suspends then holds that list, lazy or eager, on a view or an entity.
 
 ### Declared filter and order (step 6) - needs sign-off
 
@@ -170,6 +171,6 @@ await attorney.payments.insert({ ...values, file: upload });
 | `query`, `load`, `one`, `count` and `insert` on the value; `many()` returns one | new members | #132 |
 | default newest-first order kept under a filter on an unlimited read | breaking: order of filtered reads without `asc()`/`desc()` | #132 |
 | `list(factory)` | new export | #134 |
-| `Many` extends `Type.List`, not `Type.Query` - not awaitable or async-iterable | changes #132 before release | step 5 |
+| `Many` extends `Type.List`, not `Type.Query` - awaiting loads and gives the list of entities, not rows; not async-iterable | changes #132 before release | step 5 |
 | `many(Class, filter)` | new parameter | step 6, needs sign-off |
 | `list(Class, filter?)` | new overload | step 7, needs sign-off |
