@@ -24,7 +24,7 @@ Two lazy reads, one per kind of result: `where` gives entities, `query` gives ro
 ## On `main`, unreleased
 
 1. **Lazy object queries** (#131). `Class.query(object)` returns a lazy `Type.Query`; `Type.Results` folds in; the filter type is `Type.Filter`.
-2. **Keyset paging** (#114). `more()`, a row as `from`, no numeric offset; limit `0` empty, `Infinity` every match.
+2. **Keyset paging** (#114). A row as `from`, no numeric offset; limit `0` empty, `Infinity` every match.
 3. **Extend and insert** (#132). `query`, `load`, `one`, `count`, `insert` on the value; the order rule; `many()` returns a query. Steps 5 and 6 revise the last two before release.
 
 `list(factory)` (#134, closed) does not ship. Its held-array code is the internals of step 4.
@@ -35,7 +35,7 @@ Each is its own PR into `main`.
 
 4. **`where`** (#136, merged). `Class.where(filter, limit?)` returns a `Type.List` - the lazy entity list.
 5. **Relations are lists** (#137, merged). `many()` returns that list, kept per entity.
-6. **Rows only** (#138, open). `Type.Query` loses its unreleased `load`, `one`, `count`, `insert` and outline; a contradicting `insert` rejects. `Class.load` is marked deprecated.
+6. **Rows only** (#138, open). `Type.Query` loses its unreleased `load`, `one`, `count`, `insert`, `more()` and outline; a contradicting `insert` rejects. `Class.load` is marked deprecated.
 7. **Declared filter and order.** `many(Class, filter)`.
 8. **Docs.** README and skill lead with `where`; `query` is the row read.
 9. **App migration.**
@@ -61,7 +61,7 @@ Following is weak. Each member's listener holds a `WeakRef` to the list and remo
 
 ### Rows only (step 6)
 
-- `Type.Query` keeps await, iteration, `more()` and `query(more)`. Its `load`, `one`, `count`, `insert` and `String()` outline go - unreleased, and duplicates of the list's. There is no call from a row query to a list.
+- `Type.Query` keeps await, iteration and `query(more)`. `more()` goes - a loop pages with `for await`, anything else passes the last row as `from`. Its `load`, `one`, `count`, `insert` and `String()` outline go - unreleased, and duplicates of the list's. There is no call from a row query to a list.
 - `Type.Fills` is not exported.
 - A list's `insert` rejects a value contradicting a filled key. Replaces "the query wins silently".
 - `Class.load` stays as released, a plain array, marked `@deprecated` towards `await Class.where(filter, limit)`.
@@ -176,7 +176,7 @@ const claimant = await claim.claimants.one({ id: asc() });
 5. No `list` export and no `list()` method. No `for`, `are`, `has` or `all`.
 6. `count` and `one` are members of the list, and stay as statics. The row query has neither.
 7. The row value is `Type.Query<T>`; the filter object is `Type.Filter<T>`.
-8. No numeric offset on `query`. Resume is a row, or `more()`.
+8. No numeric offset on `query`. Resume is a row.
 9. The type is `Type.List<T, K>`; `Many` becomes its alias. `many(Class, filter)` is approved.
 10. An inserted member goes where the list's order puts it when that order is one property, first otherwise.
 
@@ -185,7 +185,7 @@ const claimant = await claim.claimants.one({ id: asc() });
 | surface | kind | status |
 |---|---|---|
 | `Class.query(object)` returns a lazy `Type.Query<T>`; `Type.Results` folds in | breaking: lazy, not a `Promise` | #131 |
-| keyset batches, `more()`, row `from`; no numeric offset | breaking: offset gone | #114 |
+| keyset batches, row `from`; no numeric offset | breaking: offset gone | #114 |
 | `query(more)` on a `Type.Query` | new member | #132 |
 | default newest-first order kept under a filter | breaking: order of filtered reads | #132 |
 | `Class.where(filter, limit?)` and `Type.List<T, K>` | new static, new type | #136 |
