@@ -354,11 +354,25 @@ await User.query({ admin: true }, 20, next[19]); // resume after a row
 
 `query` and `insert` return plain rows: decoded values by property, a relation as its id, frozen. `insert` returns the stored row, with its `id` and database defaults. `query` with a filter needs only the driver's `select`, so it runs on any connection, a forwarding one included. `one(where?, expect?)` resolves the live entity instead - the [reference](#references) `get(id)` would give - settling a loaded one with the fetched row; it takes a filter, never an id.
 
-Without a filter, `query`, `load` and `one` take the newest first: by the class's `date.created()` column, then by `id` among rows created the same millisecond, else by an incrementing `id` descending. With a uuid or text `id`, newest holds to the millisecond - rows created within one come back by `id`, not insertion order. A class with neither reads unordered, and `one()` without a filter throws. A filter with a condition drops that order - `{}` or only `undefined` values count as no filter; add `asc()` / `desc()`. A class declares at most one `date.created()`.
+Unless the filter orders with `asc()` / `desc()`, `query`, `load` and `one` take the newest first: by the class's `date.created()` column, then by `id` among rows created the same millisecond, else by an incrementing `id` descending. With a uuid or text `id`, newest holds to the millisecond - rows created within one come back by `id`, not insertion order. A class with neither reads unordered, and `one()` without a filter throws - `{}` or only `undefined` values count as no filter. A class declares at most one `date.created()`.
 
-A read with a `limit` - `one` included - always has one order: the filter's `asc()` / `desc()`, else the newest first, then by `id` to break ties. So the same call returns the same rows, and batches line up.
+A read with a `limit` - `one` included - also breaks ties by `id`. So the same call returns the same rows, and batches line up.
 
 `query(where?, limit?, from?)` is a read held as a value - a `Type.Query`. Nothing is selected until it is awaited or iterated, and each time selects again, so one can be kept and read later. Awaited, it resolves up to `limit` rows. Iterated with `for await`, it yields every match a batch of `limit` at a time - each the rows after the last's, until a batch comes back short. `more()` is the batch after the one it last read, itself one - empty once a batch comes back short. `String(query)` outlines the read. The filter object's type is `Type.Filter`.
+
+A query can be narrowed, read and inserted into - its methods are the class's, scoped to its filter:
+
+```ts
+const drafts = Post.query({ author, draft: true });  // nothing selected
+
+const recent = drafts.query({ title: isLike("%orm%") }, 20); // narrower, still nothing selected
+await drafts.load();                          // entities
+await drafts.one({ title: "Hello" });         // one entity
+await drafts.count();                         // rows matching
+await drafts.insert({ title: "Next" });       // author and draft filled
+```
+
+`query(more, limit?, from?)` merges `more` into the filter and returns a new query; `limit` and `from` default to the outer query's. On a property both set, a plain value in the outer query wins; any other outer condition applies beside the new one - so a narrower query never reads outside the one it came from. `load`, `one` and `count` take a further filter the same way. `insert` is `Class.new` with the query's plain values filled in - a value, an entity, an id or `equal(x)`; given a different value for one, the query's wins. Operators, arrays, `null` and orders fill nothing, and neither does a relation matched by an object of its fields.
 
 Each batch continues from the last row's order values rather than an offset, so rows inserted or deleted ahead of the reader don't shift it - a loop may delete what it reads. That takes one select per order column at most: one for an incrementing `id`, up to two for a `date.created()` order. `from` as a row this read returned resumes after it - one sent through JSON works, so a client can hand back the last row it got. Resuming after a row with no value in an order column, or whose order is a composite key, throws. Without a `limit`, or with `Infinity`, every match is one batch. It is a thenable, not a `Promise`, so an `async` function returning one hands back its rows - return it from a plain function to keep it lazy and iterable. For live entities in batches, read ids with `query` and `load({ id: isIn(ids) })`.
 
@@ -413,7 +427,7 @@ const users = await User.load({ admin: true }, 20); // entities, in one select
 await users[0].set({ age: 36 });
 ```
 
-`Type.load(where?, limit?, offset?)` is `query` returning entities: the same filter and order, one select for the whole call. An entity already in the identity map settles the fetched row and is returned as is; the rest join the map loaded. Omit `limit` for every match.
+`Type.load(where?, limit?, offset?)` is `query` returning entities: the same filter and order, one select for the whole call. An entity already in the identity map settles the fetched row and is returned as is; the rest join the map loaded. Omit `limit`, or pass `Infinity`, for every match; a `limit` of `0` loads nothing, as with `query`.
 
 ## Relations
 
@@ -434,13 +448,14 @@ class Post extends Type {
 
 `author = one(Other)` stores `author_id` - `{ column }` names another, and two fields on one column throw - and loads the related entity with its parent; with `lazy`, on first read. A related entity is a reference: shared by every parent pointing at its row, never owned or destroyed by them. `set`, an insert or a filter takes an entity, an id or a row.
 
-`many(Other, key?)` is a handle on the rows pointing back - `query`, `load`, `one` and `insert` with the foreign key applied. `key` is needed only when `Other` has more than one relation to this class. `insert` creates the entity as `Type.new` does, foreign key filled.
+`many(Other, key?)` is a query of the rows pointing back - `Other.query({ [key]: this })`, with everything a query has. Awaited or iterated it reads rows; `query`, `load`, `one` and `count` narrow it; `insert` creates the entity as `Type.new` does, foreign key filled. `key` is needed only when `Other` has more than one relation to this class.
 
 ```ts
 const author = await Author.new({ name: "Gabe" });
 const post = await author.posts.insert({ title: "Hello", editor: author }); // the entity
 
-await author.posts.query();                 // rows, equal to [post.columns]
+await author.posts;                         // rows, equal to [post.columns]
+await author.posts.query({ title: "Hello" }); // narrower
 await author.posts.load();                  // entities, [post] itself
 await author.posts.one({ title: "Hello" }); // post
 console.log(post.author === author);        // true

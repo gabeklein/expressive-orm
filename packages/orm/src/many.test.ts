@@ -1,10 +1,11 @@
 import { Model } from '@expressive/mvc';
-import { describe, expect, it } from 'vitest';
+import { describe, expect, expectTypeOf, it } from 'vitest';
 
 import { str } from './fields';
 import { Memory } from './memory';
 import { one } from './one';
 import { many } from './many';
+import { Query } from './query/Query';
 import { Type } from './Type';
 
 describe("many", () => {
@@ -94,6 +95,34 @@ describe("many", () => {
     expect(profile.columns).toEqual({ id: 4, user: 2, bio: "Manager" });
     expect(Profile.get(4)).toBe(profile);
     expect(profile.user).toBe(alice);
+  });
+
+  it("will be a query of the related rows", async () => {
+    await ready;
+    const gabe = await User.get(1);
+    const batches = [];
+
+    for await (const batch of gabe.profiles)
+      batches.push(batch.map(p => p.bio));
+
+    expectTypeOf(gabe.profiles).toMatchTypeOf<Type.Query<Profile, "user">>();
+    expect(gabe.profiles).toBeInstanceOf(Query);
+    expect((await gabe.profiles).map(p => p.bio)).toEqual(["Writer", "Dev"]);
+    expect(batches).toEqual([["Writer", "Dev"]]);
+    expect(await gabe.profiles.count()).toBe(2);
+    expect(String(gabe.profiles)).toBe("from Profile\nwhere user = 1\norder id desc");
+  });
+
+  it("will insert through a narrower query", async () => {
+    await ready;
+    const alice = await User.get(2);
+    const drafts = alice.profiles.query({ bio: "Draft" });
+    const profile = await drafts.insert({});
+
+    expect(profile.columns).toMatchObject({ user: 2, bio: "Draft" });
+    expect(await drafts.count()).toBe(1);
+
+    await profile.delete();
   });
 
   it("will reuse handle", async () => {

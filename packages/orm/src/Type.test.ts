@@ -1165,7 +1165,7 @@ describe("recency", () => {
     await expect(Tag.one({ id: undefined })).rejects.toThrow("Tag.one() needs a filter");
   })
 
-  it("will drop the default order for a filter", async () => {
+  it("will keep the default order under a filter", async () => {
     class Post extends connect() {
       title = str();
     }
@@ -1174,7 +1174,9 @@ describe("recency", () => {
       await Post.insert({ title });
 
     expect((await Post.query()).map(x => x.title)).toEqual(["c", "b", "a"]);
-    expect((await Post.query({ title: isIn(["a", "c"]) })).map(x => x.title)).toEqual(["a", "c"]);
+    expect((await Post.query({ title: isIn(["a", "c"]) })).map(x => x.title)).toEqual(["c", "a"]);
+    expect((await Post.load({ title: isIn(["a", "c"]) })).map(x => x.title)).toEqual(["c", "a"]);
+    expect((await Post.query({ title: [isIn(["a", "c"]), asc()] })).map(x => x.title)).toEqual(["a", "c"]);
   })
 
   it("will not order without a created column or incrementing id", async () => {
@@ -1418,7 +1420,7 @@ describe("batches", () => {
       await ready;
       const users = User.query({ name: "A" });
 
-      expectTypeOf(users).toEqualTypeOf<Type.Query<User>>();
+      expectTypeOf(users).toEqualTypeOf<Type.Query<User, "name">>();
       expect(users).not.toBeInstanceOf(Promise);
       expect(users).toBeInstanceOf(Query);
       expect(Object.prototype.toString.call(users)).toBe("[object Query]");
@@ -1431,13 +1433,21 @@ describe("batches", () => {
       const [first] = await User.query({ id: asc() }, 1);
 
       expect(String(User.query())).toBe("from User\norder id desc");
+      expect(String(User.query({ id: asc() }, 0))).toBe("from User\norder id asc\nlimit 0");
+      expect(String(User.query({ id: asc() }, Infinity))).toBe("from User\norder id asc");
       expect(String(User.query({ name: "A", boss: isNull(), id: asc() }, 2))).toBe(
         'from User\nwhere name = "A"\nwhere boss IS NULL\norder id asc\nlimit 2'
       );
       expect(String(User.query({ name: isIn(["A", "B"]) }, 2, first))).toBe(
-        'from User\nwhere name IN ["A","B"]\nlimit 2\nafter 1'
+        'from User\nwhere name IN ["A","B"]\norder id desc\nlimit 2\nafter 1'
       );
-      expect(String(Admin.query({ name: "A" }))).toBe('from Admin\nwhere name = "A"\nwhere boss = "root"');
+      expect(String(Admin.query({ name: "A" }))).toBe('from Admin\nwhere name = "A"\nwhere boss = "root"\norder id desc');
+
+      class Tag extends connect() {
+        id = key({ datatype: "text" });
+      }
+
+      expect(String(Tag.query())).toBe("from Tag");
 
       const select = spy();
 
@@ -1709,6 +1719,248 @@ describe("keyset", () => {
   })
 })
 
+describe("query value", () => {
+  class Table extends connect() {}
+
+  class Author extends Table {
+    static table = "author";
+    name = str();
+  }
+
+  class Post extends Table {
+    static table = "post";
+    author = one(Author);
+    title = str();
+    kind = str({ fallback: "note" });
+    rank = num({ fallback: 0 });
+  }
+
+  const ready = (async () => {
+    const ann = await Author.insert({ name: "Ann" });
+    const bob = await Author.insert({ name: "Bob" });
+
+    for (const [title, author, kind, rank] of [["A", ann, "note", 1], ["B", ann, "note", 2], ["C", ann, "essay", 3], ["D", bob, "note", 4]] as const)
+      await Post.insert({ title, author: author.id, kind, rank });
+
+    return { ann, bob };
+  })();
+
+  const titles = (rows: { title: string }[]) => rows.map(x => x.title);
+
+  function spy(){
+    const select = vi.fn(Table.connection.select.bind(Table.connection));
+
+    Object.defineProperty(Table.connection, "select", { value: select, configurable: true });
+
+    return select;
+  }
+
+  describe("query", () => {
+    it("will narrow without selecting", async () => {
+      const { ann } = await ready;
+      const select = spy();
+      const posts = Post.query({ author: ann.id, id: asc() });
+      const notes = posts.query({ kind: "note" });
+
+      expect(select).not.toHaveBeenCalled();
+      expect(titles(await notes)).toEqual(["A", "B"]);
+      expect(titles(await posts)).toEqual(["A", "B", "C"]);
+      expect(titles(await notes.query({ rank: greaterThan(1) }))).toEqual(["B"]);
+    })
+
+    it("will keep its plain value over a new one", async () => {
+      const { ann, bob } = await ready;
+      const posts = Post.query({ author: ann.id, kind: equal("note"), id: asc() });
+
+      expect(titles(await posts.query({ author: bob.id, kind: "essay" }))).toEqual(["A", "B"]);
+    })
+
+    it("will apply its other conditions beside a new one", async () => {
+      await ready;
+      const posts = Post.query({ rank: [greaterThan(1), asc()], title: undefined, kind: equal(undefined) });
+
+      expect(titles(await posts.query({ rank: lessThan(4) }))).toEqual(["B", "C"]);
+      expect(titles(await posts.query({ rank: [lessThan(4), notEqual(2)] }))).toEqual(["C"]);
+      expect(titles(await posts.query({ title: "D", kind: "note" }))).toEqual(["D"]);
+      expect(titles(await Post.query({ rank: isIn([1, 2, 3]) }).query({ rank: 2 }))).toEqual(["B"]);
+    })
+
+    it("will carry its limit and start", async () => {
+      await ready;
+      const [first] = await Post.query({ id: asc() }, 1);
+      const posts = Post.query({ id: asc() }, 2, first);
+
+      expect(titles(await posts.query())).toEqual(["B", "C"]);
+      expect(titles(await posts.query({ kind: "note" }))).toEqual(["B", "D"]);
+      expect(titles(await posts.query({}, 1))).toEqual(["B"]);
+      expect(titles(await Post.query({ id: asc() }, 3))).toEqual(["A", "B", "C"]);
+      expect(await collect(posts.query({}, undefined, (await posts)[1]))).toEqual([["D"]]);
+    })
+
+    async function collect(batches: AsyncIterable<{ title: string }[]>){
+      const all: string[][] = [];
+
+      for await (const batch of batches)
+        all.push(titles(batch));
+
+      return all;
+    }
+
+    it("will reject a property the class does not have", () => {
+      // @ts-expect-error
+      Post.query({ titel: "A" });
+      // @ts-expect-error
+      Post.query().query({ titel: "A" });
+    })
+  })
+
+  describe("reads", () => {
+    it("will load its entities", async () => {
+      const { ann } = await ready;
+      const posts = Post.query({ author: ann.id, id: asc() }, 2);
+      const loaded = await posts.load();
+
+      expect(titles(loaded)).toEqual(["A", "B"]);
+      expect(loaded[0]).toBeInstanceOf(Post);
+      expect(loaded[0]).toBe(await Post.get(loaded[0].id));
+      expect(titles(await posts.load({ kind: "note" }))).toEqual(["A", "B"]);
+      expect(titles(await posts.load({}, 1, 1))).toEqual(["B"]);
+    })
+
+    it("will not load resuming after a row", async () => {
+      await ready;
+      const [first] = await Post.query({ id: asc() }, 1);
+      const rest = Post.query({ id: asc() }, 2, first);
+
+      await expect(rest.load()).rejects.toThrow("Post.query() resumed after a row needs an offset to load.");
+      expect(titles(await rest.load({}, 2, 0))).toEqual(["A", "B"]);
+    })
+
+    it("will load nothing for a limit of 0, every match for Infinity", async () => {
+      await ready;
+      const select = spy();
+      const none = Post.query({ id: asc() }, 0);
+
+      expect(await none.load()).toEqual([]);
+      expect(await Post.query({ id: asc() }, 2).load({}, 0)).toEqual([]);
+      expect(select).not.toHaveBeenCalled();
+      expect(titles(await none.load({}, Infinity))).toEqual(["A", "B", "C", "D"]);
+      expect(titles(await Post.query({ id: asc() }, Infinity).load())).toEqual(["A", "B", "C", "D"]);
+    })
+
+    it("will limit the class's load the same way", async () => {
+      await ready;
+      const select = spy();
+
+      expect(await Post.load({ id: asc() }, 0)).toEqual([]);
+      expect(select).not.toHaveBeenCalled();
+      expect(titles(await Post.load({ id: asc() }, Infinity))).toEqual(["A", "B", "C", "D"]);
+      expect(titles(await Post.load({ id: asc() }, Infinity, 2))).toEqual(["C", "D"]);
+    })
+
+    it("will find one entity", async () => {
+      const { ann } = await ready;
+      const posts = Post.query({ author: ann.id });
+
+      expect((await posts.one()).title).toBe("C");
+      expect((await posts.one({ kind: "note" })).title).toBe("B");
+      expect(await posts.one({ title: "D" }, false)).toBeUndefined();
+      await expect(posts.one({ title: "D" })).rejects.toThrow("No Post found");
+    })
+
+    it("will count its rows", async () => {
+      const { ann } = await ready;
+      const posts = Post.query({ author: ann.id, id: asc() }, 1);
+
+      expect(await posts.count()).toBe(3);
+      expect(await posts.count({ kind: "note" })).toBe(2);
+    })
+  })
+
+  describe("insert", () => {
+    it("will fill plain values", async () => {
+      const { bob } = await ready;
+      const essays = Post.query({ author: await Author.get(bob.id), kind: equal("essay") });
+      const post = essays.insert({ title: "E" });
+
+      expectTypeOf(essays).toEqualTypeOf<Type.Query<Post, "author">>();
+      expect(post).toBeInstanceOf(Post);
+      expect((await post).columns).toMatchObject({ title: "E", author: bob.id, kind: "essay", rank: 0 });
+
+      await post.delete();
+    })
+
+    it("will fill through a narrower query", async () => {
+      const { bob } = await ready;
+      const ranked = Post.query({ author: bob.id }).query({ rank: 9 });
+      const post = await ranked.insert({ title: "F" });
+
+      expectTypeOf(ranked).toEqualTypeOf<Type.Query<Post, "author" | "rank">>();
+      expect(post.columns).toMatchObject({ author: bob.id, rank: 9 });
+
+      await post.delete();
+    })
+
+    it("will keep its value over a given one", async () => {
+      const { ann, bob } = await ready;
+      const post = await Post.query({ author: bob.id }).insert({ title: "G", author: ann.id });
+
+      expect(post.columns.author).toBe(bob.id);
+
+      await post.delete();
+    })
+
+    it("will fill a relation from a row", async () => {
+      const { bob } = await ready;
+      const post = await Post.query({ author: bob }).insert({ title: "H" });
+
+      expect(post.columns.author).toBe(bob.id);
+
+      await post.delete();
+    })
+
+    it("will not fill from other conditions", async () => {
+      const { ann } = await ready;
+      const posts = Post.query({
+        author: { name: "Ann" },
+        title: isLike("%"),
+        kind: ["note", notNull()],
+        rank: [greaterThan(0), desc()]
+      });
+
+      await expect(posts.insert({ title: "I" })).rejects.toThrow("Missing required relation: Author");
+
+      const post = await posts.insert({ title: "I", author: ann.id });
+
+      expect(post.columns).toMatchObject({ title: "I", author: ann.id, kind: "note", rank: 0 });
+      expect(await Author.count()).toBe(2);
+
+      await post.delete();
+    })
+
+    it("will insert as the class without a filter", async () => {
+      const { bob } = await ready;
+      const post = await Post.query().insert({ title: "K", author: bob.id });
+
+      expect(post.columns).toMatchObject({ title: "K", kind: "note" });
+
+      await post.delete();
+    })
+
+    it("will not fill from a wide filter", async () => {
+      const { bob } = await ready;
+      const filter: Type.Filter<Post> = { author: bob.id };
+      const posts = Post.query(filter);
+
+      expectTypeOf(posts).toEqualTypeOf<Type.Query<Post, never>>();
+
+      const post = await posts.insert({ title: "J", author: bob.id });
+
+      await post.delete();
+    })
+  })
+})
+
 describe("limited order", () => {
   it("will order a limited filter by recency, then id", async () => {
     class Post extends connect() {
@@ -1720,7 +1972,7 @@ describe("limited order", () => {
     for (const [id, at] of [["b", 1], ["a", 2], ["d", 2], ["c", 3]] as const)
       await Post.connection.insert(Post.ref, { id, tag: "x", made: new Date(at) });
 
-    expect((await Post.query({ tag: "x" })).map(x => x.id)).toEqual(["b", "a", "d", "c"]);
+    expect((await Post.query({ tag: "x" })).map(x => x.id)).toEqual(["c", "d", "a", "b"]);
     expect((await Post.query({ tag: "x" }, 10)).map(x => x.id)).toEqual(["c", "d", "a", "b"]);
     expect((await Post.query({ made: asc() }, 10)).map(x => x.id)).toEqual(["b", "a", "d", "c"]);
     expect((await Post.query(undefined, 10)).map(x => x.id)).toEqual(["c", "d", "a", "b"]);

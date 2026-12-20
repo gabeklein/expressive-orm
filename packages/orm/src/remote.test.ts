@@ -69,7 +69,7 @@ describe("client", () => {
       v: 1,
       op: "select",
       type: "Post",
-      where: [["author", "=", 1], ["views", ">", -1]],
+      where: [["author", "=", 1], ["views", ">", -1], ["id", "desc"]],
       limit: undefined,
       offset: 0
     });
