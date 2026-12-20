@@ -1,4 +1,5 @@
 import { Context, Model } from '@expressive/mvc';
+import { event, listener, observer, touch } from '@expressive/mvc/observable';
 
 import { ambient, Connection, forget, LISTED, NAMED, VIEW } from './Connection';
 import { FIELDS, Key, num, PEEK, peek, placeholder, RECENT, write } from './fields';
@@ -161,6 +162,58 @@ declare namespace Type {
     toString(): string;
   }
 
+  /**
+   * The entities matching a filter, as an array - from `Class.where`. It loads on first use and follows its members.
+   *
+   * Nothing is selected until it is awaited or read. Awaited, it loads once and resolves this same list, which then has no `then`.
+   * Reading `length` or an index before then loads it and suspends - an effect or component waits; elsewhere it throws the promise.
+   * A change to a member updates what read its slot. A deleted member leaves. A row written elsewhere does not join.
+   * Methods returning an array return a plain `Array`.
+   *
+   * @example
+   * const admins = await User.where({ admin: true });
+   * const names = admins.map(user => user.name);
+   */
+  interface List<T extends Type, K extends PropertyKey = never> extends Array<T> {
+    /**
+     * A narrower list - this one's filter with `where` merged in. Nothing is selected.
+     *
+     * On a property both set, a plain value here wins; any other condition here applies beside the new one.
+     * `true` keeps this filter. Throws without a filter. `limit` defaults to this list's.
+     *
+     * @example
+     * const admins = User.where({ admin: true });
+     * const adults = await admins.where({ age: greaterThan(17) });
+     */
+    where<F extends Filter<T> = {}>(where: (F & Filter<T>) | true, limit?: number): Lazy<List<T, K | Fills<F>>>;
+
+    /** The rows this list's filter matches, as `Class.query` - narrowed by `where`. `limit` defaults to this list's. */
+    query<F extends Filter<T> = {}>(where?: F & Filter<T>, limit?: number, from?: Columns<T>): Query<T, K | Fills<F>>;
+
+    /** The live entity this list's filter matches, as `Class.one` - `undefined` when `expect` is false and none matches. */
+    one(where: Filter<T> | undefined, expect: boolean): Promise<T | undefined>;
+    /** The live entity this list's filter matches, as `Class.one` - narrowed by `where`. The list stays unloaded. */
+    one(where?: Filter<T>, expect?: true): Promise<T>;
+
+    /** Count the rows this list's filter matches, as `Class.count` - narrowed by `where`. The list stays unloaded, and its limit does not apply. */
+    count(where?: Filter<T>): Promise<number>;
+
+    /**
+     * Insert a row this list's filter matches and add its entity to the list - or add an entity as it is.
+     *
+     * Values fill as a query's `insert` does - each property the filter sets to a plain value, an entity, an id or `equal(x)`.
+     * The entity goes where the list's order puts it when that order is one property, first otherwise. An unloaded list holds nothing to add to.
+     * An entity is added whether or not it matches; one already in the list stays where it is. A rejected insert leaves the list as it was.
+     *
+     * @example
+     * const drafts = await Post.where({ author: user, draft: true });
+     * const post = await drafts.insert({ title: "Hello" });
+     */
+    insert(entry: T | (Omit<Insert<T>, K> & Partial<Insert<T>>)): Promise<T>;
+  }
+
+  type Lazy<L> = L & PromiseLike<L>;
+
   /** The properties a filter sets to a plain value - those a query's `insert` fills. */
   type Fills<F> = {
     [P in keyof F]-?: [Extract<F[P], Where | readonly unknown[] | null | undefined>] extends [never] ? P : never
@@ -206,6 +259,7 @@ declare namespace Type {
     Instance,
     Fills,
     Filter,
+    List,
     Query,
     Update
   }
@@ -790,6 +844,26 @@ abstract class Type extends Model {
     drop(this, slot(id));
   }
 
+  /**
+   * The live entities matching a filter, as a list that loads on first use - nothing is selected here.
+   *
+   * Await it for the loaded list, or read it in an effect or component, where it suspends.
+   * `true` matches every row. Throws without a filter. Filters and orders as `query` does.
+   * `limit` caps what it loads - `0` loads nothing, `Infinity` every match.
+   *
+   * @example
+   * const admins = await User.where({ admin: true });
+   * const everyone = await User.where(true);
+   * const count = await User.where({ admin: true }).count();
+   */
+  static where<T extends Type, F extends Type.Filter<T> = {}>(
+    this: Type.Class<T>,
+    where: (F & Type.Filter<T>) | true,
+    limit?: number
+  ): Type.List<T, Type.Fills<F>> & PromiseLike<Type.List<T, Type.Fills<F>>> {
+    return held(this, given(this, where), limit);
+  }
+
   /** Count rows matching a filter - the whole table when omitted. */
   static async count<T extends Type>(this: Type.Class<T>, where: Type.Filter<T> = {}): Promise<number> {
     const constraints = await conditions(this, where, true);
@@ -1094,6 +1168,143 @@ function scope<T extends Type>(type: Type.Class<T>, where: Type.Filter<T> | unde
   };
 
   return thenable(() => read().then(batch => batch.rows), members);
+}
+
+class Entities<T> extends Array<T> {
+  static get [Symbol.species](){
+    return Array;
+  }
+}
+
+const FOLLOWED = new FinalizationRegistry<Array<() => unknown>>(stops => stops.forEach(stop => stop()));
+
+function given(type: typeof Type, where: unknown): Type.Filter<any> {
+  if (where === true)
+    return {};
+
+  if (!where)
+    throw new Error(`${type.name}.where() needs a filter - pass true for every row.`);
+
+  return where;
+}
+
+function shifted(list: unknown[], from: number){
+  for (let index = from; index <= list.length; index++)
+    event(list, String(index));
+
+  event(list, "length");
+}
+
+function follow(held: WeakRef<Type[]>, item: Type){
+  return listener(item, key => {
+    const list = held.deref();
+
+    if (!list)
+      return null;
+
+    const index = list.indexOf(item);
+
+    if (key === null) {
+      list.splice(index, 1);
+      shifted(list, index);
+    }
+    else if (typeof key == "string")
+      event(list, String(index));
+  });
+}
+
+function position(type: typeof Type, where: Type.Filter<any>, list: Record<string, any>[], item: Record<string, any>){
+  const constraints = buildConstraints(where);
+  const order = [...constraints, ...ordering(type, constraints)].filter(ordered);
+
+  if (order.length != 1)
+    return 0;
+
+  const [key, op] = order[0];
+  const value = item[key];
+  const index = list.findIndex(other => op == "asc" ? other[key] > value : other[key] <= value);
+
+  return index < 0 ? list.length : index;
+}
+
+function held<T extends Type>(type: Type.Class<T>, where: Type.Filter<T>, limit?: number): Type.List<T, any> & PromiseLike<Type.List<T, any>> {
+  const list = new Entities<T>();
+  const weak = new WeakRef<Type[]>(list);
+  const stops: Array<() => unknown> = [];
+  let ready = false;
+  let pending: Promise<unknown> | undefined;
+
+  const add = (item: T, index: number) => {
+    list.splice(index, 0, item);
+    stops.push(follow(weak, item));
+  };
+
+  const load = () => {
+    if (!pending) {
+      pending = type.load(where, limit).then(items => {
+        items.forEach(add);
+        ready = true;
+        return proxy;
+      }, error => {
+        pending = undefined;
+        throw error;
+      });
+      pending.catch(() => {});
+    }
+
+    return pending;
+  };
+
+  Object.defineProperties(list, {
+    where: {
+      value: (more: unknown, max = limit) => held(type, narrow(where, given(type, more)) as Type.Filter<T>, max)
+    },
+    query: {
+      value: (more?: Type.Filter<T>, max = limit, from?: Type.Columns<T>) =>
+        scope(type, narrow(where, more) as Type.Filter<T>, max, from ? { after: from } : {})
+    },
+    one: {
+      value: (more?: Type.Filter<T>, expect?: boolean) => type.one(narrow(where, more) as Type.Filter<T>, expect as true)
+    },
+    count: {
+      value: (more?: Type.Filter<T>) => type.count(narrow(where, more) as Type.Filter<T>)
+    },
+    insert: {
+      value: async (entry: T | object) => {
+        const item: T = entry instanceof Type ? entry : await (type.new as Function).call(type, { ...entry, ...equalities(type, where) });
+
+        await Promise.allSettled([pending]);
+
+        if (ready && !list.includes(item)) {
+          const index = position(type, where, list, item);
+
+          add(item, index);
+          shifted(list, index);
+        }
+
+        return item;
+      }
+    }
+  });
+
+  observer(list, true);
+  FOLLOWED.register(list, stops);
+
+  const proxy: any = new Proxy(list, {
+    get(target, key, receiver){
+      if (key == "then")
+        return ready ? undefined : (done: any, failed: any) => load().then(done, failed);
+
+      if (!ready && (key == "length" || typeof key == "string" && /^\d+$/.test(key)))
+        throw load();
+
+      const value = Reflect.get(target, key, receiver);
+
+      return typeof key == "symbol" ? value : touch(receiver, key, value);
+    }
+  });
+
+  return proxy;
 }
 
 async function page<T extends Type>(type: Type.Class<T>, where: Type.Filter<T> | undefined, limit: number | undefined, { after }: Cursor){
