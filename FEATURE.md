@@ -1,13 +1,13 @@
 # Lazy queries - a query as a value, and a list field over it
 
-Status: in progress. Steps 1–3 are built, each in its own PR. This file lives on `feat/scope` (#101), a plan-only branch that does not merge; the stack's PRs go to `main` without it. The list step's surface still needs sign-off.
+Status: built. All four steps are up, each in its own PR. This file lives on `feat/scope` (#101), a plan-only branch that does not merge; the stack's PRs go to `main` without it.
 
 ## Stack
 
 1. **Lazy object queries** (#131, on `main`). `Class.query(object)` returns a lazy `Type.Query` on the builder's protocol; `Type.Results` folds in; the filter type is `Type.Filter`. Offset batches. Breaking minor.
 2. **Keyset paging** (#114, on #131). Batches continue from the last row's order values; `more()` is the batch after the one last read; `from` as a row resumes. Numeric offset is gone. A `null` in an order column, or a composite key as order, throws. A limit of `0` is empty; `Infinity` is every match in one batch.
 3. **Extend and insert** (#132, on #114). Add the value's `query`, `load`, `one`, `count` and `insert` filling equalities, plus the order rule. `many()` returns one.
-4. **List.** `list(factory)` and `Type.List` - needs sign-off. Not started.
+4. **List** (#134, on #132). `list(factory)` and `Type.List` - a field holding a query's or a class's entities as an array that follows them.
 
 ## Shape still ahead
 
@@ -30,9 +30,14 @@ const file = await files.insert({ name: "a.pdf", url });
 - Order: a query with no order key takes newest-first even when it has filters.
 - `many()` returns one: `user.posts` is `Post.query({ author: user })`.
 
-### `list(() => query)` - later
+### `list(() => query)` (#134)
 
-An mvc `def` instruction. Array-shaped, slot re-render, delete eviction, `insert` of values or an entity. Open questions stay in the list step: insert position, an entity outside the query, cross-list membership, whether `list` lives in orm or mvc.
+A field on any Model, over mvc's `set(factory)`. Array-shaped, slot re-render, delete eviction, `insert` of values or an entity.
+
+- New members go first. An entity given to `insert` is accepted as it is, whether or not it matches. Cross-list membership is deferred. `list` lives in orm.
+- A falsy source leaves the field `null`, not `undefined` - mvc reads an `undefined` result as not yet available and would suspend for good.
+- The factory is synchronous and may suspend. A `Type.Query` is a thenable, so one returned through a promise would resolve to its rows.
+- `Class.load` reads a limit as `query` does: `0` nothing, `Infinity` or none every match.
 
 ## Not in scope
 
@@ -56,4 +61,4 @@ An mvc `def` instruction. Array-shaped, slot re-render, delete eviction, `insert
 | keyset batches, `more()`, row `from`; no numeric offset | breaking: offset gone | #114 |
 | `query`, `load`, `one`, `count` and `insert` on the value; `many()` returns one | new members | #132 |
 | default newest-first order kept under a filter on an unlimited read | breaking: order of filtered reads without `asc()`/`desc()` | #132 |
-| `list(factory)` | new export | later, needs sign-off |
+| `list(factory)` | new export | #134 |
