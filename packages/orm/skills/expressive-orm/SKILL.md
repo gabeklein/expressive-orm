@@ -227,6 +227,24 @@ Entities are Models - observe them as in `expressive-mvc`. Await a lazy relation
 const editor = await post.get(async ($) => $.editor);
 ```
 
+For entities to show or keep, use `where` - not `load` plus reloads:
+
+```ts
+const admins = await User.where({ admin: true });
+
+class AuthorPage extends Model {
+  author = set<Author>();
+  drafts = set(() => Post.where({ author: this.author, draft: true }));
+}
+```
+
+- `Class.where(filter, limit?)` returns a `Type.List<T>` - a real array of entities, unloaded. The filter is required: `true` is every row, a missing one throws.
+- `await` loads it once and resolves the same list. Read synchronously before then, `length` or an index suspends - fine in an effect or component, a thrown promise elsewhere, so server code awaits.
+- In a Model, hold it with `set(() => Class.where(...))`; the field suspends until loaded. A member's change updates readers of its slot; a deleted member leaves. `map` / `filter` return plain arrays.
+- `list.one()`, `list.count()` and `list.query()` read without loading it; `list.where(more)` is a narrower list.
+- `list.insert(values)` creates with the filter's plain values filled and adds the entity by the list's order (one order property), else first; `list.insert(entity)` adds an existing one as it is. A failed insert changes nothing.
+- It is not a live query - rows written elsewhere don't join, and filters aren't re-checked when a member changes.
+
 ## Errors
 
 | Message | Cause |

@@ -493,6 +493,44 @@ first.get(({ editor }) => {
 const editor = await first.get(async ($) => $.editor);
 ```
 
+### Lists
+
+`where(filter, limit?)` is the entities matching a filter, as an array that loads on first use and follows its members.
+
+```ts
+const drafts = Post.where({ author, title: isLike("Draft%") }); // nothing selected
+
+await drafts.count();                          // one count; the list stays unloaded
+const loaded = await drafts;                   // loads once, resolves the same list
+loaded.map(post => post.title);
+
+await drafts.insert({ title: "Draft two" });   // author filled; joins the list
+await drafts[0].delete();                      // leaves it
+
+const everyone = await Author.where(true);
+```
+
+The filter is required - `true` matches every row, and a missing one throws rather than read a whole table. The value is a `Type.List`: a real array - `length`, indexes, `map`, `reduce`, `Array.isArray` - whose methods that return an array return a plain one. Awaited, it loads and resolves itself, and after that it is no longer a thenable; awaiting a held list again selects nothing. Read before then, `length` or an index loads it and suspends, as a lazy relation does. `one` and `count` read without loading it; `where(more, limit?)` narrows to a new list and `query(more?, limit?, from?)` gives its rows, each merging filters as a `Type.Query` does.
+
+Hold one in a Model with `set` - the field suspends until the list loads, and effects and components reading it follow its members:
+
+```ts
+import { Model, set } from '@expressive/mvc';
+
+class AuthorPage extends Model {
+  author = set<Author>();
+  drafts = set(() => Post.where({ author: this.author, title: isLike("Draft%") }));
+}
+
+const page = AuthorPage.new({ author });
+
+page.get(({ drafts }) => {
+  console.log(drafts.length, drafts[0]?.title);
+});
+```
+
+A change to a member updates whatever read its slot, and a deleted member leaves. `insert(values)` creates the entity with the filter's plain values filled, as a query's `insert` does, and adds it where the list's order puts it when that order is one property, first otherwise; `insert(entity)` adds one as it is, whether or not it matches. A rejected insert leaves the list as it was, and a list not yet loaded holds nothing to add to. Nothing else joins: a row written elsewhere shows only in a new list. A list nothing holds is let go - following does not keep it.
+
 ## Query
 
 `Query` builds a statement from a callback. `where(Class)` adds a table and returns its columns, `where(column)` a condition; the return value is the selection.
