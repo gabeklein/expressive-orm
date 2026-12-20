@@ -9,7 +9,7 @@ type Related<T> = {
 
 /** A `many()` field - `query`, `load`, `one` and `insert` scoped to the entity, `insert` filling the relation. */
 interface Many<T extends Type, K extends keyof T> {
-  query(where?: Type.Filter<T>, limit?: number, offset?: number): Type.Query<T>;
+  query(where?: Type.Filter<T>, limit?: number, from?: Type.Columns<T>): Type.Query<T>;
   load(where?: Type.Filter<T>, limit?: number, offset?: number): Promise<T[]>;
   one(where?: Type.Filter<T>, expect?: true): Promise<T>;
   one(where: Type.Filter<T> | undefined, expect: boolean): Promise<T | undefined>;

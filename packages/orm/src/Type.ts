@@ -92,9 +92,11 @@ declare namespace Type {
   /**
    * A read by filter, held as a value - await it for its rows, iterate it for every batch.
    *
-   * From `query(where?, limit?, offset?)`. Nothing is selected until it is awaited or iterated, and each time selects again.
-   * Awaited, it resolves up to `limit` rows as frozen columns. Iterated, it yields every match a batch of `limit` at a time, advancing by offset.
-   * Without a `limit`, every match is one batch.
+   * From `query(where?, limit?, from?)`. Nothing is selected until it is awaited or iterated, and each time selects again.
+   * Awaited, it resolves up to `limit` rows as frozen columns. Iterated, it reads `limit` more after each batch's last row until one comes back short.
+   * Each batch continues from the last row's order values, so rows written ahead of the reader do not shift it - one select per order column at most.
+   * Resuming after a row with no value in an order column, or whose order is a composite key, throws.
+   * Without a `limit`, or with `Infinity`, every match is one batch.
    * It is a thenable, not a `Promise` - an `async` function returning one resolves its rows.
    *
    * @example
@@ -104,6 +106,18 @@ declare namespace Type {
    *   batch.forEach(send);
    */
   interface Query<T extends Type> extends Promise<Columns<T>[]>, AsyncIterable<Columns<T>[]> {
+    /**
+     * The batch after the one this query last read - empty once a batch comes back short.
+     *
+     * Reads this query first when it has not been read. Iterating it continues from there.
+     *
+     * @example
+     * const page = User.query({ admin: true }, 20);
+     * const first = await page;
+     * const next = await page.more();
+     */
+    more(): Query<T>;
+
     /** An outline of the read - its table, filter, order and limit. */
     toString(): string;
   }
@@ -789,7 +803,8 @@ abstract class Type extends Model {
    * A read of rows matching a filter, as frozen columns - no entities. Selects when awaited or iterated.
    *
    * Without a filter, newest first: by a `created()` column then id - by id within a millisecond when ids are not incrementing - else an incrementing id, else unordered. A filter with a condition drops that order; order by a property with `asc()` / `desc()`.
-   * With a `limit`, always in one order: the filter's `asc()` / `desc()`, else the class's newest first, then by id. `offset` skips that many first.
+   * With a `limit`, always in one order: the filter's `asc()` / `desc()`, else the class's newest first, then by id.
+   * `from` as a row of this read resumes after it - a row passed through JSON works. Resuming rejects when that row has no value in an order column, or the order is a composite key.
    * Runs on any connection - it needs only `select`.
    *
    * @example
@@ -802,11 +817,11 @@ abstract class Type extends Model {
     this: Type.Class<T>,
     where?: Type.Filter<T>,
     limit?: number,
-    offset?: number
+    from?: Type.Columns<T>
   ): Type.Query<T>;
-  static query(this: Type.Class, where?: Type.Filter<any> | ((self: any, where: Query.Where) => unknown), limit?: number, offset = 0){
+  static query(this: Type.Class, where?: Type.Filter<any> | ((self: any, where: Query.Where) => unknown), limit?: number, from?: Type.Columns<any>){
     if (typeof where != "function")
-      return scope(this, where, limit, offset);
+      return scope(this, where, limit, from ? { after: from } : {});
 
     return Query(from => {
       const self = from(this);
@@ -915,11 +930,40 @@ function settled(type: typeof Type, constraints: Type.Constraint[]): Type.Constr
   return added;
 }
 
-function scope<T extends Type>(type: Type.Class<T>, where: Type.Filter<T> | undefined, limit: number | undefined, offset: number): Type.Query<T> {
-  const read = () => type["fetch"](where, limit, offset);
+interface Cursor {
+  after?: Record<string, any>;
+  done?: boolean;
+}
+
+interface Batch<T extends Type> {
+  rows: Type.Columns<T>[];
+  next: Cursor;
+}
+
+function scope<T extends Type>(type: Type.Class<T>, where: Type.Filter<T> | undefined, limit: number | undefined, from: Cursor, before?: () => Promise<Batch<T>>): Type.Query<T> {
+  if (limit === Infinity)
+    limit = undefined;
+
+  let last: Promise<Batch<T>> | undefined;
+
+  const step = async (cursor: Cursor): Promise<Batch<T>> => {
+    const rows = cursor.done || limit === 0 ? [] : await page(type, where, limit, cursor);
+
+    return {
+      rows,
+      next: {
+        after: rows[rows.length - 1],
+        done: !limit || rows.length < limit
+      }
+    };
+  };
+
+  const read = () => last = before ? before().then(batch => step(batch.next)) : step(from);
 
   const members = {
+    more: (): Type.Query<T> => scope(type, where, limit, from, () => last || read()),
     toString(){
+      const { after } = from;
       const lines = [`from ${type.name}`];
       const order: string[] = [];
 
@@ -935,25 +979,42 @@ function scope<T extends Type>(type: Type.Class<T>, where: Type.Filter<T> | unde
       if (limit)
         lines.push(`limit ${limit}`);
 
-      if (offset)
-        lines.push(`offset ${offset}`);
+      if (after)
+        lines.push(`after ${render(after.id)}`);
 
       return lines.join("\n");
     },
     async *[Symbol.asyncIterator](){
-      for (let batch = await read(), at = offset; batch.length;) {
-        yield batch;
-
-        if (!limit || batch.length < limit)
-          return;
-
-        at += batch.length;
-        batch = await type["fetch"](where, limit, at);
-      }
+      for (let batch = await read(); batch.rows.length; batch = await step(batch.next))
+        yield batch.rows;
     }
   };
 
-  return thenable(read, members);
+  return thenable(() => read().then(batch => batch.rows), members);
+}
+
+async function page<T extends Type>(type: Type.Class<T>, where: Type.Filter<T> | undefined, limit: number | undefined, { after }: Cursor){
+  if (!after)
+    return type["fetch"](where, limit);
+
+  const filter = buildConstraints({ ...newest(type, where), ...type.subset });
+  const base = [...filter, ...settled(type, filter)];
+  const order = base.filter(([, op]) => op == "asc" || op == "desc");
+
+  if (order.some(([key]) => after[key] == null || type.fields.get(key)?.parts))
+    throw new Error(`${type.name}.query() cannot resume after a row without ${order.map(([key]) => key).join(", ")}.`);
+
+  const rows: Type.Columns<T>[] = [];
+
+  for (let level = order.length; level-- && (!limit || rows.length < limit);) {
+    const [key, op] = order[level];
+    const pivot: Type.Constraint[] = order.slice(0, level).map(([key]) => [key, "=", after[key]]);
+
+    pivot.push([key, op == "asc" ? ">" : "<", after[key]]);
+    rows.push(...await type["fetch"]([...base, ...pivot], limit && limit - rows.length));
+  }
+
+  return rows;
 }
 
 function newest(type: typeof Type, where?: Type.Filter<any>): Type.Filter<any> | undefined {

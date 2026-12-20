@@ -341,13 +341,15 @@ await User.one();                              // the newest
 const users = await User.query({
   name: [isLike("G%"), asc()],
   age: [greaterThan(17), lessThan(65)]
-}, 10, 0);
+});
 
 for await (const batch of User.query({ age: greaterThan(17) }, 100))
   console.log(batch.length);
 
 const page = User.query({ admin: true }, 20);  // nothing selected yet
 await page;                                   // selected now
+const next = await page.more();               // the 20 after
+await User.query({ admin: true }, 20, next[19]); // resume after a row
 ```
 
 `query` and `insert` return plain rows: decoded values by property, a relation as its id, frozen. `insert` returns the stored row, with its `id` and database defaults. `query` with a filter needs only the driver's `select`, so it runs on any connection, a forwarding one included. `one(where?, expect?)` resolves the live entity instead - the [reference](#references) `get(id)` would give - settling a loaded one with the fetched row; it takes a filter, never an id.
@@ -356,7 +358,9 @@ Without a filter, `query`, `load` and `one` take the newest first: by the class'
 
 A read with a `limit` - `one` included - always has one order: the filter's `asc()` / `desc()`, else the newest first, then by `id` to break ties. So the same call returns the same rows, and batches line up.
 
-`query(where?, limit?, offset?)` is a read held as a value - a `Type.Query`. Nothing is selected until it is awaited or iterated, and each time selects again, so one can be kept and read later. Awaited, it resolves up to `limit` rows. Iterated with `for await`, it yields every match a batch of `limit` at a time, advancing by offset, until a batch comes back short. `String(query)` outlines the read. The filter object's type is `Type.Filter`. Batches move by offset: a row inserted or deleted ahead of the reader shifts the rest. Without a `limit`, every match is one batch. It is a thenable, not a `Promise`, so an `async` function returning one hands back its rows. For live entities in batches, read ids with `query` and `load({ id: isIn(ids) })`.
+`query(where?, limit?, from?)` is a read held as a value - a `Type.Query`. Nothing is selected until it is awaited or iterated, and each time selects again, so one can be kept and read later. Awaited, it resolves up to `limit` rows. Iterated with `for await`, it yields every match a batch of `limit` at a time - each the rows after the last's, until a batch comes back short. `more()` is the batch after the one it last read, itself one - empty once a batch comes back short. `String(query)` outlines the read. The filter object's type is `Type.Filter`.
+
+Each batch continues from the last row's order values rather than an offset, so rows inserted or deleted ahead of the reader don't shift it - a loop may delete what it reads. That takes one select per order column at most: one for an incrementing `id`, up to two for a `date.created()` order. `from` as a row this read returned resumes after it - one sent through JSON works, so a client can hand back the last row it got. Resuming after a row with no value in an order column, or whose order is a composite key, throws. Without a `limit`, or with `Infinity`, every match is one batch. It is a thenable, not a `Promise`, so an `async` function returning one hands back its rows - return it from a plain function to keep it lazy and iterable. For live entities in batches, read ids with `query` and `load({ id: isIn(ids) })`.
 
 ```ts
 await User.insert(row, { conflict: "update" });                     // upsert on the primary key

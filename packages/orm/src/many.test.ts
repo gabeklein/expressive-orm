@@ -51,7 +51,8 @@ describe("many", () => {
   it("will page related rows", async () => {
     await ready;
     const gabe = await User.get(1);
-    const page = await gabe.profiles.query({}, 1, 1);
+    const [first] = await gabe.profiles.query({}, 1);
+    const page = await gabe.profiles.query({}, 1, first);
     const batches = [];
 
     for await (const batch of gabe.profiles.query(undefined, 1))

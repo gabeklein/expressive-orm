@@ -653,15 +653,20 @@ describe("floor", () => {
 
     expect(drafts).toEqual([second]);
 
-    const found = await Post.query({
+    const filter = {
       title: [isLike("%s%"), notNull()],
       views: greaterThan(-1),
       id: [isIn([1, 2]), asc()]
-    }, 1, 1);
+    };
+    const [row] = await Post.query(filter, 1);
+    const found = await Post.query(filter, 1, row);
 
     expect(found).toEqual([second]);
     expect(await Post.query({ published: isNull() })).toEqual([second]);
-    expect(await Post.query({ id: desc() }, undefined, 1)).toEqual([first]);
+
+    const [newest] = await Post.query({ id: desc() }, 1);
+
+    expect(await Post.query({ id: desc() }, undefined, newest)).toEqual([first]);
     expect((await Post.one({ id: 1 })).columns).toEqual(first);
 
     const post = await Post.get(2);
@@ -3156,6 +3161,10 @@ describe("recency", () => {
       batches.push(batch.map(x => x.id));
 
     expect(batches).toEqual([["e", "c"], ["d", "a"], ["b"]]);
-    expect((await Item.query({ group: 1 }, 2, 1)).map(x => x.id)).toEqual(["c", "d"]);
+
+    const [first] = await Item.query({ group: 1 }, 1);
+
+    expect((await Item.query({ group: 1 }, 2, first)).map(x => x.id)).toEqual(["c", "d"]);
+    expect((await Item.load({ id: desc() }, undefined, 1)).map(x => x.id)).toEqual(["d", "c", "b", "a"]);
   })
 })
