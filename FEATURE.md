@@ -33,9 +33,9 @@ Two lazy reads, one per kind of result: `where` gives entities, `query` gives ro
 
 Each is its own PR into `main`.
 
-4. **`where`** (#136, open). `Class.where(filter, limit?)` returns a `Type.List` - the lazy entity list.
-5. **Relations are lists** (#137, on #136, open). `many()` returns that list, kept per entity.
-6. **Align the row query.** `Type.Query` gains `where`, loses its unreleased `load`; a contradicting `insert` throws. `Class.load` is marked deprecated.
+4. **`where`** (#136, merged). `Class.where(filter, limit?)` returns a `Type.List` - the lazy entity list.
+5. **Relations are lists** (#137, merged). `many()` returns that list, kept per entity.
+6. **Align the row query** (#138, open). `Type.Query` gains `where`, loses its unreleased `load`; a contradicting `insert` throws. `Class.load` is marked deprecated.
 7. **Declared filter and order.** `many(Class, filter)`.
 8. **Docs.** README and skill lead with `where`; `query` is the row read.
 9. **App migration.**
@@ -61,7 +61,7 @@ Following is weak. Each member's listener holds a `WeakRef` to the list and remo
 
 ### Align the row query (step 6)
 
-- `Type.Query` gets `where(more?)`, the entities of its scope. Its `load` goes - unreleased, and `where` replaces it.
+- `Type.Query` gets `where(more, limit?)`, the entities of its scope - `true` for its own filter. It throws on a query resumed after a row. Its `load` goes - unreleased, and `where` replaces it.
 - `insert` throws on a value contradicting a filled key, on a query and a list alike. Replaces "the query wins silently".
 - `Class.load` stays as released, a plain array, marked `@deprecated` towards `await Class.where(filter, limit)`.
 
