@@ -1671,7 +1671,7 @@ describe("on insert and update", () => {
     await Upload.insert({ path: "a", size: 1 });
     await expect(Upload.insert({ path: "bad", size: 1 })).rejects.toThrow("nope");
 
-    expect(calls).toEqual([{ path: "a" }, "inserted"]);
+    expect(calls).toEqual([{ id: undefined, path: "a", size: 1 }, "inserted"]);
     await expect(db.select("upload", [])).resolves.toEqual([{ id: 1, path: "a", size: 1 }]);
   })
 
@@ -1703,5 +1703,43 @@ describe("on insert and update", () => {
 
     expect(calls).toHaveLength(2);
   })
-})
 
+  it("will run only for rows of a class with a subset", async () => {
+    class User extends Type {
+      role = str();
+    }
+
+    class Admin extends User {
+      static subset = { role: "admin" };
+    }
+
+    const db = Memory.new({ User });
+    const kept = vi.fn(() => { throw new Error("Admins stay.") });
+
+    Admin.on({ delete: kept });
+
+    await db.insert("user", { role: "guest" });
+    await db.insert("user", { role: "admin" });
+    await User.delete(1);
+
+    await expect(User.delete(2)).rejects.toThrow("Admins stay.");
+    expect(kept).toHaveBeenCalledTimes(1);
+  })
+
+  it("will reach a subclass bound by assignment", async () => {
+    class Base extends Type {
+      name = str();
+    }
+
+    class Own extends Base {
+      static connection = Memory.new();
+    }
+
+    const inserted = vi.fn();
+
+    Base.on({ insert: inserted });
+    await Own.insert({ name: "a" });
+
+    expect(inserted).toHaveBeenCalledWith({ id: undefined, name: "a" });
+  })
+})

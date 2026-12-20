@@ -158,10 +158,8 @@ function hooked(connection: Connection, table: string, key: Hook){
     if (!handler[key])
       continue;
 
-    const types = bound(type) === connection ? [type, ...connection.using] : connection.using;
-
-    for (const used of types)
-      if ((used === type || type.isPrototypeOf(used)) && (used as Type.Class).ref === table) {
+    for (const used of [type, ...connection._types()])
+      if ((used === type || type.isPrototypeOf(used)) && bound(used) === connection && (used as Type.Class).ref === table) {
         found.push([entry, used]);
         break;
       }
@@ -184,11 +182,15 @@ function hook(connection: Connection){
     const raw = id === undefined ? data : (await connection.select(table, match(found[0][1].fields.get("id")!, id), 1))[0];
 
     if (raw)
-      for (const [{ type, handler }] of found) {
-        const args = [await row(type.fields, raw)];
+      for (const [{ type, handler }, { fields }] of found) {
+        const args = [await row(fields, raw)];
+        const { subset = {} } = type as Type.Class;
+
+        if (Object.keys(subset).some(key => args[0][key] !== subset[key]))
+          continue;
 
         if (id !== undefined && data)
-          args.push(await row(type.fields, { ...raw, ...data }));
+          args.push(await row(fields, { ...raw, ...data }));
 
         const done = await (handler[key] as Function)(...args);
 
