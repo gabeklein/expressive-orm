@@ -6,7 +6,7 @@ import { FIELDS, Key, num, PEEK, peek, placeholder, RECENT, write } from './fiel
 import { columns, Field, Fixes, fixes, match, Omits, Optional, present, row, underscore, updates } from './Field';
 import { thenable } from './query/Builder';
 import { Query } from './query/Query';
-import { type Moment, render } from './query/Value';
+import { type Moment } from './query/Value';
 import type { Many } from './many';
 import { desc, equal, Where } from './where';
 
@@ -71,6 +71,10 @@ interface Conflict<T extends Type> {
   keep?: Fields<T>[];
 }
 
+type Fills<F> = {
+  [P in keyof F]-?: [Extract<F[P], Where | readonly unknown[] | null | undefined>] extends [never] ? P : never
+}[keyof F];
+
 declare namespace Type {
   /** An entity class - a `Type` subclass with its statics. */
   type Class<T extends Type = Type> = (abstract new (...args: any[]) => T) & typeof Type;
@@ -106,7 +110,7 @@ declare namespace Type {
    * for await (const batch of admins)
    *   batch.forEach(send);
    */
-  interface Query<T extends Type, K extends PropertyKey = never> extends Promise<Columns<T>[]>, AsyncIterable<Columns<T>[]> {
+  interface Query<T extends Type> extends Promise<Columns<T>[]>, AsyncIterable<Columns<T>[]> {
     /**
      * The batch after the one this query last read - empty once a batch comes back short.
      *
@@ -117,7 +121,7 @@ declare namespace Type {
      * const first = await page;
      * const next = await page.more();
      */
-    more(): Query<T, K>;
+    more(): Query<T>;
 
     /**
      * A narrower query - this one's filter with `where` merged in. Nothing is selected.
@@ -129,41 +133,7 @@ declare namespace Type {
      * const admins = User.query({ admin: true });
      * const adults = admins.query({ age: greaterThan(17) }, 20);
      */
-    query<F extends Filter<T> = {}>(where?: F & Filter<T>, limit?: number, from?: Columns<T>): Query<T, K | Fills<F>>;
-
-    /**
-     * The live entities this query matches, as `Class.where` - a list narrowed by `where`. Nothing is selected.
-     *
-     * `true` keeps this filter. Throws without a filter, and on a query resumed after a row. `limit` defaults to this query's.
-     *
-     * @example
-     * const admins = User.query({ admin: true });
-     * const entities = await admins.where(true);
-     */
-    where<F extends Filter<T> = {}>(where: (F & Filter<T>) | true, limit?: number): Lazy<List<T, K | Fills<F>>>;
-
-    /** The live entity this query matches, as `Class.one` - `undefined` when `expect` is false and none matches. */
-    one(where: Filter<T> | undefined, expect: boolean): Promise<T | undefined>;
-    /** The live entity this query matches, as `Class.one` - narrowed by `where`; rejects when none matches. */
-    one(where?: Filter<T>, expect?: true): Promise<T>;
-
-    /** Count the rows this query matches, as `Class.count` - narrowed by `where`. Its limit does not apply. */
-    count(where?: Filter<T>): Promise<number>;
-
-    /**
-     * Insert a row this query matches, as `Class.new` - the entity at once, awaitable.
-     *
-     * Fills each property the filter sets to a plain value, an entity, an id or `equal(x)`. Throws when given a different value for one.
-     * Operators, arrays, `null`, orders and a relation matched by an object of its fields fill nothing.
-     *
-     * @example
-     * const drafts = Post.query({ author: user, draft: true });
-     * const post = await drafts.insert({ title: "Hello" });
-     */
-    insert(data: Omit<Insert<T>, K> & Partial<Insert<T>>): Async<T>;
-
-    /** An outline of the read - its table, filter, order and limit. */
-    toString(): string;
+    query(where?: Filter<T>, limit?: number, from?: Columns<T>): Query<T>;
   }
 
   /**
@@ -192,7 +162,7 @@ declare namespace Type {
     where<F extends Filter<T> = {}>(where: (F & Filter<T>) | true, limit?: number): Lazy<List<T, K | Fills<F>>>;
 
     /** The rows this list's filter matches, as `Class.query` - narrowed by `where`. `limit` defaults to this list's. */
-    query<F extends Filter<T> = {}>(where?: F & Filter<T>, limit?: number, from?: Columns<T>): Query<T, K | Fills<F>>;
+    query(where?: Filter<T>, limit?: number, from?: Columns<T>): Query<T>;
 
     /** The live entity this list's filter matches, as `Class.one` - `undefined` when `expect` is false and none matches. */
     one(where: Filter<T> | undefined, expect: boolean): Promise<T | undefined>;
@@ -205,7 +175,8 @@ declare namespace Type {
     /**
      * Insert a row this list's filter matches and add its entity to the list - or add an entity as it is.
      *
-     * Values fill as a query's `insert` does - each property the filter sets to a plain value, an entity, an id or `equal(x)` - and reject when they give a different value for one.
+     * Values fill each property the filter sets to a plain value, an entity, an id or `equal(x)`, and reject when they give a different value for one.
+     * Operators, arrays, `null`, orders and a relation matched by an object of its fields fill nothing.
      * The entity goes where the list's order puts it when that order is one property, first otherwise. An unloaded list holds nothing to add to.
      * An entity is added whether or not it matches; one already in the list stays where it is. A rejected insert leaves the list as it was.
      *
@@ -217,11 +188,6 @@ declare namespace Type {
   }
 
   type Lazy<L> = L & PromiseLike<L>;
-
-  /** The properties a filter sets to a plain value - those a query's `insert` fills. */
-  type Fills<F> = {
-    [P in keyof F]-?: [Extract<F[P], Where | readonly unknown[] | null | undefined>] extends [never] ? P : never
-  }[keyof F];
 
   /** A filter value - a plain value (equal), an operator, or an array applying each. */
   type Conds<T> = Where | T | Conds<T>[]
@@ -261,7 +227,6 @@ declare namespace Type {
     Constraint,
     Insert,
     Instance,
-    Fills,
     Filter,
     List,
     Query,
@@ -864,7 +829,7 @@ abstract class Type extends Model {
     this: Type.Class<T>,
     where: (F & Type.Filter<T>) | true,
     limit?: number
-  ): Type.List<T, Type.Fills<F>> & PromiseLike<Type.List<T, Type.Fills<F>>> {
+  ): Type.List<T, Fills<F>> & PromiseLike<Type.List<T, Fills<F>>> {
     return held(this, given(this, where), limit);
   }
 
@@ -936,12 +901,12 @@ abstract class Type extends Model {
    * for await (const batch of User.query({ admin: true }, 100))
    *   batch.forEach(send);
    */
-  static query<T extends Type, F extends Type.Filter<T> = {}>(
+  static query<T extends Type>(
     this: Type.Class<T>,
-    where?: F & Type.Filter<T>,
+    where?: Type.Filter<T>,
     limit?: number,
     from?: Type.Columns<T>
-  ): Type.Query<T, Type.Fills<F>>;
+  ): Type.Query<T>;
   static query(this: Type.Class, where?: Type.Filter<any> | ((self: any, where: Query.Where) => unknown), limit?: number, from?: Type.Columns<any>){
     if (typeof where != "function")
       return scope(this, where, limit, from ? { after: from } : {});
@@ -1092,7 +1057,7 @@ function narrow(own: Type.Filter<any> = {}, more?: Type.Filter<any>){
   return merged;
 }
 
-function equalities(type: typeof Type, where: Type.Filter<any> = {}){
+function equalities(type: typeof Type, where: Type.Filter<any>){
   const filled: Record<string, unknown> = {};
 
   for (const key in where) {
@@ -1116,7 +1081,7 @@ const identity = (value: unknown) =>
   value instanceof Object && "id" in value ? value.id :
   value;
 
-function filled(type: typeof Type, where: Type.Filter<any> | undefined, data: Record<string, any>){
+function filled(type: typeof Type, where: Type.Filter<any>, data: Record<string, any>){
   const fixed = equalities(type, where);
 
   for (const key in fixed)
@@ -1126,7 +1091,7 @@ function filled(type: typeof Type, where: Type.Filter<any> | undefined, data: Re
   return { ...data, ...fixed };
 }
 
-function scope<T extends Type>(type: Type.Class<T>, where: Type.Filter<T> | undefined, limit: number | undefined, from: Cursor, before?: () => Promise<Batch<T>>): Type.Query<T, any> {
+function scope<T extends Type>(type: Type.Class<T>, where: Type.Filter<T> | undefined, limit: number | undefined, from: Cursor, before?: () => Promise<Batch<T>>): Type.Query<T> {
   if (limit === Infinity)
     limit = undefined;
 
@@ -1147,41 +1112,9 @@ function scope<T extends Type>(type: Type.Class<T>, where: Type.Filter<T> | unde
   const read = () => last = before ? before().then(batch => step(batch.next)) : step(from);
 
   const members = {
-    more: (): Type.Query<T, any> => scope(type, where, limit, from, () => last || read()),
-    query: (more?: Type.Filter<T>, max = limit, start?: Type.Columns<T>): Type.Query<T, any> =>
+    more: (): Type.Query<T> => scope(type, where, limit, from, () => last || read()),
+    query: (more?: Type.Filter<T>, max = limit, start?: Type.Columns<T>): Type.Query<T> =>
       scope(type, narrow(where, more) as Type.Filter<T>, max, start === undefined ? from : { after: start }),
-    where: (more: unknown, max = limit) => {
-      if (from.after)
-        throw new Error(`${type.name}.query() resumed after a row has no list - read its rows.`);
-
-      return held(type, narrow(where, given(type, more)) as Type.Filter<T>, max);
-    },
-    one: (more?: Type.Filter<T>, expect?: boolean) => type.one(narrow(where, more) as Type.Filter<T>, expect as true),
-    count: (more?: Type.Filter<T>) => type.count(narrow(where, more) as Type.Filter<T>),
-    insert: (data: object) => (type.new as Function).call(type, filled(type, where, data)),
-    toString(){
-      const { after } = from;
-      const lines = [`from ${type.name}`];
-      const constraints = buildConstraints({ ...where, ...type.subset });
-      const order: string[] = [];
-
-      for (const [key, op, value] of [...constraints, ...ordering(type, constraints)])
-        if (op == "asc" || op == "desc")
-          order.push(`${key} ${op}`);
-        else
-          lines.push(`where ${key} ${op}${value === undefined ? "" : " " + render(value)}`);
-
-      if (order.length)
-        lines.push("order " + order.join(", "));
-
-      if (limit !== undefined)
-        lines.push(`limit ${limit}`);
-
-      if (after)
-        lines.push(`after ${render(after.id)}`);
-
-      return lines.join("\n");
-    },
     async *[Symbol.asyncIterator](){
       for (let batch = await read(); batch.rows.length; batch = await step(batch.next))
         yield batch.rows;
