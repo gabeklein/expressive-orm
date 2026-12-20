@@ -1399,18 +1399,6 @@ describe("batches", () => {
       await User.delete(id);
     })
 
-    it("will read more after its latest batch", async () => {
-      await ready;
-      const select = spy();
-      const users = User.query({ id: asc() }, 2);
-
-      await users;
-      await users;
-
-      expect(names(await users.more())).toEqual(["C"]);
-      expect(select).toHaveBeenCalledTimes(3);
-    })
-
     it("will be a thenable Query", async () => {
       await ready;
       const users = User.query({ name: "A" });
@@ -1591,56 +1579,6 @@ describe("keyset", () => {
       for await (const batch of Pick.query({ kind: asc() }, 2))
         kinds.push(batch.map(x => x.kind));
     })()).rejects.toThrow("Pick.query() cannot resume after a row without kind, id.");
-  })
-
-  describe("more", () => {
-    class User extends connect() {
-      name = str();
-    }
-
-    const ready = (async () => {
-      for (const name of ["A", "B", "C", "D", "E"])
-        await User.insert({ name });
-    })();
-
-    it("will read the next batch", async () => {
-      await ready;
-      const first = User.query({ id: asc() }, 2);
-      const second = first.more();
-
-      expect(names(await first)).toEqual(["A", "B"]);
-      expect(names(await second)).toEqual(["C", "D"]);
-      expect(names(await second.more())).toEqual(["E"]);
-      expect(await second.more().more()).toEqual([]);
-    })
-
-    it("will iterate from the next batch", async () => {
-      await ready;
-
-      expect(await collect(User.query({ id: asc() }, 2).more())).toEqual([["C", "D"], ["E"]]);
-    })
-
-    it("will be empty after a short or unlimited batch", async () => {
-      await ready;
-
-      expect(await User.query({ id: asc() }, 5).more()).toEqual([]);
-      expect(await User.query({ id: asc() }).more()).toEqual([]);
-      expect(await User.query({ id: asc() }, Infinity).more()).toEqual([]);
-      expect(await collect(User.query({ name: "Z" }, 2).more())).toEqual([]);
-    })
-
-    it("will reject with the batch before", async () => {
-      class Broken extends connect() {
-        name = str();
-      }
-
-      Object.defineProperty(Broken.connection, "select", { value: () => Promise.reject(new Error("down")) });
-
-      const first = Broken.query(undefined, 2);
-
-      await expect(first).rejects.toThrow("down");
-      await expect(first.more()).rejects.toThrow("down");
-    })
   })
 
   describe("resume", () => {

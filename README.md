@@ -347,9 +347,8 @@ for await (const batch of User.query({ age: greaterThan(17) }, 100))
   console.log(batch.length);
 
 const page = User.query({ admin: true }, 20);  // nothing selected yet
-await page;                                   // selected now
-const next = await page.more();               // the 20 after
-await User.query({ admin: true }, 20, next[19]); // resume after a row
+const first = await page;                     // selected now
+await User.query({ admin: true }, 20, first[19]); // the 20 after that row
 ```
 
 `query` and `insert` return plain rows: decoded values by property, a relation as its id, frozen. `insert` returns the stored row, with its `id` and database defaults. `query` with a filter needs only the driver's `select`, so it runs on any connection, a forwarding one included. `one(where?, expect?)` resolves the live entity instead - the [reference](#references) `get(id)` would give - settling a loaded one with the fetched row; it takes a filter, never an id.
@@ -358,7 +357,7 @@ Unless the filter orders with `asc()` / `desc()`, `query`, `where` and `one` tak
 
 A read with a `limit` - `one` included - also breaks ties by `id`. So the same call returns the same rows, and batches line up.
 
-`query(where?, limit?, from?)` is a read held as a value - a `Type.Query`. Nothing is selected until it is awaited or iterated, and each time selects again, so one can be kept and read later. Awaited, it resolves up to `limit` rows. Iterated with `for await`, it yields every match a batch of `limit` at a time - each the rows after the last's, until a batch comes back short. `more()` is the batch after the one it last read, itself one - empty once a batch comes back short. The filter object's type is `Type.Filter`.
+`query(where?, limit?, from?)` is a read held as a value - a `Type.Query`. Nothing is selected until it is awaited or iterated, and each time selects again, so one can be kept and read later. Awaited, it resolves up to `limit` rows. Iterated with `for await`, it yields every match a batch of `limit` at a time - each the rows after the last's, until a batch comes back short. The filter object's type is `Type.Filter`.
 
 A query can be narrowed, without selecting:
 

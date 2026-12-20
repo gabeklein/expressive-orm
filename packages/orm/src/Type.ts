@@ -112,18 +112,6 @@ declare namespace Type {
    */
   interface Query<T extends Type> extends Promise<Columns<T>[]>, AsyncIterable<Columns<T>[]> {
     /**
-     * The batch after the one this query last read - empty once a batch comes back short.
-     *
-     * Reads this query first when it has not been read. Iterating it continues from there.
-     *
-     * @example
-     * const page = User.query({ admin: true }, 20);
-     * const first = await page;
-     * const next = await page.more();
-     */
-    more(): Query<T>;
-
-    /**
      * A narrower query - this one's filter with `where` merged in. Nothing is selected.
      *
      * On a property both set, a plain value here wins; any other condition here applies beside the new one.
@@ -1091,11 +1079,9 @@ function filled(type: typeof Type, where: Type.Filter<any>, data: Record<string,
   return { ...data, ...fixed };
 }
 
-function scope<T extends Type>(type: Type.Class<T>, where: Type.Filter<T> | undefined, limit: number | undefined, from: Cursor, before?: () => Promise<Batch<T>>): Type.Query<T> {
+function scope<T extends Type>(type: Type.Class<T>, where: Type.Filter<T> | undefined, limit: number | undefined, from: Cursor): Type.Query<T> {
   if (limit === Infinity)
     limit = undefined;
-
-  let last: Promise<Batch<T>> | undefined;
 
   const step = async (cursor: Cursor): Promise<Batch<T>> => {
     const rows = cursor.done || limit === 0 ? [] : await page(type, where, limit, cursor);
@@ -1109,19 +1095,16 @@ function scope<T extends Type>(type: Type.Class<T>, where: Type.Filter<T> | unde
     };
   };
 
-  const read = () => last = before ? before().then(batch => step(batch.next)) : step(from);
-
   const members = {
-    more: (): Type.Query<T> => scope(type, where, limit, from, () => last || read()),
     query: (more?: Type.Filter<T>, max = limit, start?: Type.Columns<T>): Type.Query<T> =>
       scope(type, narrow(where, more) as Type.Filter<T>, max, start === undefined ? from : { after: start }),
     async *[Symbol.asyncIterator](){
-      for (let batch = await read(); batch.rows.length; batch = await step(batch.next))
+      for (let batch = await step(from); batch.rows.length; batch = await step(batch.next))
         yield batch.rows;
     }
   };
 
-  return thenable(() => read().then(batch => batch.rows), members);
+  return thenable(() => step(from).then(batch => batch.rows), members);
 }
 
 class Entities<T> extends Array<T> {
