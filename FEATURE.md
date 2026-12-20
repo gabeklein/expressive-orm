@@ -145,7 +145,7 @@ class Settings extends Route {
 const claimant = await claim.claimants.one({ id: asc() });
 ```
 
-- 15 of the app's 18 list fields mirror a relation and go; the other three become `set` over a `where`.
+- 16 of the app's 18 list fields mirror a relation and go, four of them moving their order into the `many()` declaration; the other two become `set` over a `where`.
 - The app's own `Results` and `list` in `lib/orm.ts` are deleted.
 - Server code using `one`, `query` and `insert` on a relation is unchanged; `load` keeps working, deprecated.
 
