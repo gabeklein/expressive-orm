@@ -1433,6 +1433,8 @@ describe("batches", () => {
       const [first] = await User.query({ id: asc() }, 1);
 
       expect(String(User.query())).toBe("from User\norder id desc");
+      expect(String(User.query({ id: asc() }, 0))).toBe("from User\norder id asc\nlimit 0");
+      expect(String(User.query({ id: asc() }, Infinity))).toBe("from User\norder id asc");
       expect(String(User.query({ name: "A", boss: isNull(), id: asc() }, 2))).toBe(
         'from User\nwhere name = "A"\nwhere boss IS NULL\norder id asc\nlimit 2'
       );
@@ -1832,6 +1834,18 @@ describe("query value", () => {
 
       await expect(rest.load()).rejects.toThrow("Post.query() resumed after a row needs an offset to load.");
       expect(titles(await rest.load({}, 2, 0))).toEqual(["A", "B"]);
+    })
+
+    it("will load nothing for a limit of 0, every match for Infinity", async () => {
+      await ready;
+      const select = spy();
+      const none = Post.query({ id: asc() }, 0);
+
+      expect(await none.load()).toEqual([]);
+      expect(await Post.query({ id: asc() }, 2).load({}, 0)).toEqual([]);
+      expect(select).not.toHaveBeenCalled();
+      expect(titles(await none.load({}, Infinity))).toEqual(["A", "B", "C", "D"]);
+      expect(titles(await Post.query({ id: asc() }, Infinity).load())).toEqual(["A", "B", "C", "D"]);
     })
 
     it("will find one entity", async () => {

@@ -133,7 +133,7 @@ declare namespace Type {
     /**
      * The live entities this query matches, as `Class.load` - narrowed by `where`.
      *
-     * `limit` defaults to this query's. Rejects for a query resumed after a row, unless given an `offset`.
+     * `limit` defaults to this query's - `0` loads nothing, `Infinity` every match. Rejects for a query resumed after a row, unless given an `offset`.
      */
     load(where?: Filter<T>, limit?: number, offset?: number): Promise<T[]>;
 
@@ -1056,7 +1056,7 @@ function scope<T extends Type>(type: Type.Class<T>, where: Type.Filter<T> | unde
       if (offset === undefined && from.after)
         throw new Error(`${type.name}.query() resumed after a row needs an offset to load.`);
 
-      return type.load(narrow(where, more) as Type.Filter<T>, max, offset);
+      return max === 0 ? [] : type.load(narrow(where, more) as Type.Filter<T>, max === Infinity ? undefined : max, offset);
     },
     one: (more?: Type.Filter<T>, expect?: boolean) => type.one(narrow(where, more) as Type.Filter<T>, expect as true),
     count: (more?: Type.Filter<T>) => type.count(narrow(where, more) as Type.Filter<T>),
@@ -1076,7 +1076,7 @@ function scope<T extends Type>(type: Type.Class<T>, where: Type.Filter<T> | unde
       if (order.length)
         lines.push("order " + order.join(", "));
 
-      if (limit)
+      if (limit !== undefined)
         lines.push(`limit ${limit}`);
 
       if (after)
