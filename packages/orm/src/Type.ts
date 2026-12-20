@@ -161,6 +161,25 @@ declare namespace Type {
     toString(): string;
   }
 
+  /**
+   * The entities of a query or class, held by a `list()` field - an array that follows its members.
+   *
+   * A change to a member updates readers of its slot, and a deleted member leaves.
+   * `map`, `filter` and other methods returning an array return a plain `Array`.
+   */
+  interface List<T extends Type, K extends PropertyKey = never> extends Array<T> {
+    /**
+     * Add an entity - created from values through the list's source, or one given as it is. New members go first.
+     *
+     * Values insert as the source's `insert` or `Class.new` does, a query's plain values filled; a rejected insert leaves the list as it was.
+     * An entity is added whether or not it matches the source; one already in the list stays where it is.
+     *
+     * @example
+     * const post = await page.posts.insert({ title: "Hello" });
+     */
+    insert(entry: T | (Omit<Insert<T>, K> & Partial<Insert<T>>)): Promise<T>;
+  }
+
   /** The properties a filter sets to a plain value - those a query's `insert` fills. */
   type Fills<F> = {
     [P in keyof F]-?: [Extract<F[P], Where | readonly unknown[] | null | undefined>] extends [never] ? P : never
@@ -204,6 +223,7 @@ declare namespace Type {
     Constraint,
     Insert,
     Instance,
+    List,
     Fills,
     Filter,
     Query,

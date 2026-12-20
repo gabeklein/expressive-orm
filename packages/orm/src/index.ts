@@ -7,6 +7,7 @@ export type { Where } from './where';
 export { equal, notEqual, greaterThan, greaterThanOrEqual, lessThan, lessThanOrEqual, isLike, isNull, notNull, isIn, notIn, asc, desc } from './where';
 export { one, lazy } from './one';
 export { many } from './many';
+export { list } from './list';
 export type { Many } from './many';
 export { Memory, memory } from './memory';
 export { Remote } from './remote';
