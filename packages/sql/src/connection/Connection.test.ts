@@ -58,16 +58,25 @@ describe("floor", () => {
       rank: [greaterThan(1), isIn([3, 4]), notNull(), asc()],
       active: equal(true),
       id: desc()
-    }, 10, 5);
+    }, 10);
 
     expect(foo).toEqual({ id: 1, name: "Gabe", rank: 3, active: true });
     expect(db.log).toEqual([[
       "SELECT `foo`.`id` AS \"id\", `foo`.`name` AS \"name\", `foo`.`rank` AS \"rank\", `foo`.`active` AS \"active\" " +
       "FROM `foo` " +
       "WHERE `foo`.`name` != ? AND `foo`.`name` LIKE ? AND `foo`.`rank` > ? AND `foo`.`rank` IN (?,?) AND `foo`.`rank` IS NOT NULL AND `foo`.`active` = ? " +
-      "ORDER BY `foo`.`rank` asc,`foo`.`id` desc LIMIT 10 OFFSET 5",
+      "ORDER BY `foo`.`rank` asc,`foo`.`id` desc LIMIT 10",
       ["Bob", "G%", 1, 3, 4, true]
     ]]);
+  })
+
+  it("will offset a load", async () => {
+    db.log = [];
+    db.rows = [];
+
+    await Foo.load({}, 10, 5);
+
+    expect(db.log[0][0]).toMatch(/LIMIT 10 OFFSET 5/);
   })
 
   it("will get null", async () => {

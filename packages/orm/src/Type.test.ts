@@ -1041,9 +1041,10 @@ describe("query rows", () => {
     expect(users.map(x => x.name)).toEqual(["Bob", "Alice", "Gabe"]);
   })
 
-  it("will limit and offset", async () => {
+  it("will resume after a row", async () => {
     await ready;
-    const users = await User.query({ id: asc() }, 1, 1);
+    const [first] = await User.query({ id: asc() }, 1);
+    const users = await User.query({ id: asc() }, 1, first);
 
     expect(users.map(x => x.name)).toEqual(["Alice"]);
   })
@@ -1329,22 +1330,13 @@ describe("batches", () => {
     await ready;
 
     expect((await User.query({ id: asc() }, 2)).map(x => x.name)).toEqual(["A", "B"]);
-    expect((await User.query({ id: asc() }, 2, 1)).map(x => x.name)).toEqual(["B", "C"]);
   })
 
   it("will iterate every batch", async () => {
     await ready;
 
     expect(await collect(User.query({ id: asc() }, 2))).toEqual([["A", "B"], ["C", "D"], ["E"]]);
-    expect(await collect(User.query({ id: asc() }, 2, 3))).toEqual([["D", "E"]]);
     expect(await collect(User.query(undefined, 2))).toEqual([["E", "D"], ["C", "B"], ["A"]]);
-  })
-
-  it("will iterate from an offset", async () => {
-    await ready;
-
-    expect(await collect(User.query(undefined, 2, 1))).toEqual([["D", "C"], ["B", "A"]]);
-    expect(await collect(User.query({ id: asc() }, 2, 1))).toEqual([["B", "C"], ["D", "E"]]);
   })
 
   it("will accept an optional limit", async () => {
@@ -1410,6 +1402,18 @@ describe("batches", () => {
       await User.delete(id);
     })
 
+    it("will read more after its latest batch", async () => {
+      await ready;
+      const select = spy();
+      const users = User.query({ id: asc() }, 2);
+
+      await users;
+      await users;
+
+      expect(names(await users.more())).toEqual(["C"]);
+      expect(select).toHaveBeenCalledTimes(3);
+    })
+
     it("will be a thenable Query", async () => {
       await ready;
       const users = User.query({ name: "A" });
@@ -1424,17 +1428,29 @@ describe("batches", () => {
 
     it("will outline the read", async () => {
       await ready;
+      const [first] = await User.query({ id: asc() }, 1);
 
       expect(String(User.query())).toBe("from User\norder id desc");
-      expect(String(User.query({ name: "A", boss: isNull(), id: asc() }, 2, 1))).toBe(
-        'from User\nwhere name = "A"\nwhere boss IS NULL\norder id asc\nlimit 2\noffset 1'
+      expect(String(User.query({ name: "A", boss: isNull(), id: asc() }, 2))).toBe(
+        'from User\nwhere name = "A"\nwhere boss IS NULL\norder id asc\nlimit 2'
+      );
+      expect(String(User.query({ name: isIn(["A", "B"]) }, 2, first))).toBe(
+        'from User\nwhere name IN ["A","B"]\nlimit 2\nafter 1'
       );
       expect(String(Admin.query({ name: "A" }))).toBe('from Admin\nwhere name = "A"\nwhere boss = "root"');
 
       const select = spy();
 
-      expect(String(User.query({ id: asc() }, 2))).toBe("from User\norder id asc\nlimit 2");
+      expect(String(User.query({ id: asc() }, 2).more())).toBe("from User\norder id asc\nlimit 2");
       expect(select).not.toHaveBeenCalled();
+    })
+
+    it("will resume after a row without a limit", async () => {
+      await ready;
+      const [first] = await User.query({ id: asc() }, 1);
+
+      expect(names(await User.query({ id: asc() }, undefined, first))).toEqual(["B", "C"]);
+      expect(names(await User.query({ id: asc() }, Infinity, first))).toEqual(["B", "C"]);
     })
   })
 
@@ -1453,16 +1469,243 @@ describe("batches", () => {
     expect(await collect(User.query({ name: "Z" }, 5))).toEqual([]);
   })
 
-  it("will read everything in one batch without a limit", async () => {
-    await ready;
-
-    expect(await collect(User.query({ id: asc() }, 0))).toEqual([["A", "B", "C", "D", "E"]]);
-  })
-
   it("will iterate one batch without a limit", async () => {
     await ready;
 
     expect(await collect(User.query({ id: asc() }))).toEqual([["A", "B", "C", "D", "E"]]);
+    expect(await collect(User.query({ id: asc() }, Infinity))).toEqual([["A", "B", "C", "D", "E"]]);
+  })
+
+  it("will read nothing with a limit of zero", async () => {
+    await ready;
+
+    expect(await User.query({ id: asc() }, 0)).toEqual([]);
+    expect(await collect(User.query({ id: asc() }, 0))).toEqual([]);
+  })
+})
+
+describe("keyset", () => {
+  const names = (rows: { name: string }[]) => rows.map(x => x.name);
+
+  async function collect(batches: AsyncIterable<{ name: string }[]>){
+    const all: string[][] = [];
+
+    for await (const batch of batches)
+      all.push(names(batch));
+
+    return all;
+  }
+
+  it("will not shift when rows ahead are deleted", async () => {
+    class User extends connect() {
+      name = str();
+    }
+
+    for (const name of ["A", "B", "C", "D", "E"])
+      await User.insert({ name });
+
+    const seen: string[][] = [];
+
+    for await (const batch of User.query({ id: asc() }, 2)) {
+      seen.push(names(batch));
+
+      if (seen.length == 1)
+        await User.delete({ name: "A" });
+    }
+
+    expect(seen).toEqual([["A", "B"], ["C", "D"], ["E"]]);
+  })
+
+  it("will not repeat when rows ahead are inserted", async () => {
+    class User extends connect() {
+      name = str();
+    }
+
+    for (const name of ["A", "B", "C", "D", "E"])
+      await User.insert({ name });
+
+    const seen: string[][] = [];
+
+    for await (const batch of User.query(undefined, 2)) {
+      seen.push(names(batch));
+
+      if (seen.length == 1)
+        await User.insert({ name: "F" });
+    }
+
+    expect(seen).toEqual([["E", "D"], ["C", "B"], ["A"]]);
+  })
+
+  it("will continue through ties in a created order", async () => {
+    class Post extends connect() {
+      id = key({ datatype: "text" });
+      name = str();
+      made = date.created();
+    }
+
+    for (const [id, at] of [["a", 1], ["b", 2], ["c", 2], ["d", 2], ["e", 3]] as const)
+      await Post.connection.insert(Post.ref, { id, name: id, made: new Date(at) });
+
+    const { connection } = Post as { connection: { select: Function } };
+    const select = vi.fn(connection.select.bind(connection));
+
+    connection.select = select;
+
+    expect(await collect(Post.query(undefined, 2))).toEqual([["e", "d"], ["c", "b"], ["a"]]);
+    expect(await collect(Post.query({ made: asc() }, 2))).toEqual([["a", "b"], ["c", "d"], ["e"]]);
+    expect(select).toHaveBeenCalledTimes(8);
+  })
+
+  it("will keep a subset", async () => {
+    class Animal extends connect() {
+      static table = "animal";
+      name = str();
+      kind = str();
+    }
+
+    class Cat extends Animal {
+      static subset = { kind: "cat" };
+    }
+
+    for (const [name, kind] of [["A", "cat"], ["B", "dog"], ["C", "cat"], ["D", "cat"]])
+      await Animal.insert({ name, kind });
+
+    expect(await collect(Cat.query({ name: asc() }, 2))).toEqual([["A", "C"], ["D"]]);
+  })
+
+  it("will throw iterating past a row without an order value", async () => {
+    class Task extends connect() {
+      name = str();
+      rank = num({ nullable: true });
+    }
+
+    for (const [name, rank] of [["A", null], ["B", null], ["C", 1], ["D", 2]] as const)
+      await Task.insert({ name, rank });
+
+    await expect(collect(Task.query({ rank: asc(), id: asc() }, 1))).rejects.toThrow(
+      "Task.query() cannot resume after a row without rank, id."
+    );
+  })
+
+  it("will throw iterating a composite key", async () => {
+    const db = Memory.new();
+
+    class Account extends Type {
+      static connection = db;
+      name = str();
+    }
+
+    class Pick extends Type {
+      static connection = db;
+      id = key(() => [this.account, this.kind]);
+      account = one(Account);
+      kind = str();
+    }
+
+    await Account.insert({ name: "x" });
+
+    for (const kind of ["a", "b", "c"])
+      await Pick.insert({ account: 1, kind });
+
+    const kinds: string[][] = [];
+
+    await expect((async () => {
+      for await (const batch of Pick.query({ kind: asc() }, 2))
+        kinds.push(batch.map(x => x.kind));
+    })()).rejects.toThrow("Pick.query() cannot resume after a row without kind, id.");
+  })
+
+  describe("more", () => {
+    class User extends connect() {
+      name = str();
+    }
+
+    const ready = (async () => {
+      for (const name of ["A", "B", "C", "D", "E"])
+        await User.insert({ name });
+    })();
+
+    it("will read the next batch", async () => {
+      await ready;
+      const first = User.query({ id: asc() }, 2);
+      const second = first.more();
+
+      expect(names(await first)).toEqual(["A", "B"]);
+      expect(names(await second)).toEqual(["C", "D"]);
+      expect(names(await second.more())).toEqual(["E"]);
+      expect(await second.more().more()).toEqual([]);
+    })
+
+    it("will iterate from the next batch", async () => {
+      await ready;
+
+      expect(await collect(User.query({ id: asc() }, 2).more())).toEqual([["C", "D"], ["E"]]);
+    })
+
+    it("will be empty after a short or unlimited batch", async () => {
+      await ready;
+
+      expect(await User.query({ id: asc() }, 5).more()).toEqual([]);
+      expect(await User.query({ id: asc() }).more()).toEqual([]);
+      expect(await User.query({ id: asc() }, Infinity).more()).toEqual([]);
+      expect(await collect(User.query({ name: "Z" }, 2).more())).toEqual([]);
+    })
+
+    it("will reject with the batch before", async () => {
+      class Broken extends connect() {
+        name = str();
+      }
+
+      Object.defineProperty(Broken.connection, "select", { value: () => Promise.reject(new Error("down")) });
+
+      const first = Broken.query(undefined, 2);
+
+      await expect(first).rejects.toThrow("down");
+      await expect(first.more()).rejects.toThrow("down");
+    })
+  })
+
+  describe("resume", () => {
+    class Post extends connect() {
+      name = str();
+      made = date.created();
+      rank = num({ nullable: true });
+    }
+
+    const ready = (async () => {
+      for (const [name, at] of [["A", 1], ["B", 2], ["C", 2], ["D", 3]] as const)
+        await Post.connection.insert(Post.ref, { name, made: new Date(at), rank: name == "A" ? null : 1 });
+    })();
+
+    it("will resume after a row", async () => {
+      await ready;
+      const [, last] = await Post.query(undefined, 2);
+
+      expect(names(await Post.query(undefined, 2, last))).toEqual(["B", "A"]);
+      expect(await collect(Post.query(undefined, 1, last))).toEqual([["B"], ["A"]]);
+    })
+
+    it("will resume after a row through JSON", async () => {
+      await ready;
+      const [, last] = await Post.query(undefined, 2);
+      const sent = JSON.parse(JSON.stringify(last));
+
+      expect(names(await Post.query(undefined, 2, sent))).toEqual(["B", "A"]);
+    })
+
+    it("will read every row after a row without a limit", async () => {
+      await ready;
+      const [last] = await Post.query(undefined, 1);
+
+      expect(names(await Post.query(undefined, undefined, last))).toEqual(["C", "B", "A"]);
+    })
+
+    it("will throw resuming after a row without an order value", async () => {
+      await ready;
+      const [row] = await Post.query({ name: "A" }, 1);
+
+      await expect(Post.query({ rank: asc() }, 2, row)).rejects.toThrow("Post.query() cannot resume after a row without rank, id.");
+    })
   })
 })
 

@@ -1563,7 +1563,10 @@ describe("floor", () => {
 
     expect(found).toEqual([second]);
     expect(await Post.query({ published: isNull() })).toEqual([second]);
-    expect(await Post.query({ id: desc() }, undefined, 1)).toEqual([first]);
+
+    const [newest] = await Post.query({ id: desc() }, 1);
+
+    expect(await Post.query({ id: desc() }, undefined, newest)).toEqual([first]);
     expect((await Post.one({ id: 1 })).columns).toEqual(first);
 
     const post = await Post.get(2);
@@ -2290,6 +2293,9 @@ describe("recency", () => {
       batches.push(batch.map(x => x.id));
 
     expect(batches).toEqual([["e", "c"], ["d", "a"], ["b"]]);
-    expect((await Item.query({ group: 1 }, 2, 1)).map(x => x.id)).toEqual(["c", "d"]);
+
+    const [first] = await Item.query({ group: 1 }, 1);
+
+    expect((await Item.query({ group: 1 }, 2, first)).map(x => x.id)).toEqual(["c", "d"]);
   })
 })
