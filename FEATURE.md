@@ -35,8 +35,8 @@ Each is its own PR into `main`.
 
 4. **`where`** (#136, merged). `Class.where(filter, limit?)` returns a `Type.List` - the lazy entity list.
 5. **Relations are lists** (#137, merged). `many()` returns that list, kept per entity.
-6. **Rows only** (#138, open). `Type.Query` loses its unreleased `load`, `one`, `count`, `insert`, `more()` and outline; a contradicting `insert` rejects. `Class.load` is marked deprecated.
-7. **Declared filter and order.** `many(Class, filter)`.
+6. **Rows only** (#138, merged). `Type.Query` loses its unreleased `load`, `one`, `count`, `insert`, `more()` and outline; a contradicting `insert` rejects. `Class.load` is marked deprecated.
+7. **Declared filter and order** (#139, open). `many(Class, filter)`.
 8. **Docs.** README and skill lead with `where`; `query` is the row read.
 9. **App migration.**
 
@@ -193,4 +193,4 @@ const claimant = await claim.claimants.one({ id: asc() });
 | `Type.Query` is rows only - no `load`, `one`, `count`, `insert`, outline; `Type.Fills` unexported | unreleased surface revised | #138 |
 | a list's `insert` rejects a contradiction | unreleased behaviour revised | #138 |
 | `Class.load` deprecated | deprecation | #138 |
-| `many(Class, filter)` | new parameter | step 7 |
+| `many(Class, filter)` and `many(Class, key, filter)` | new overloads | #139 |
