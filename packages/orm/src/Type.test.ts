@@ -1356,24 +1356,86 @@ describe("batches", () => {
     expect((await read()).map(x => x.name)).toEqual(["A", "B", "C", "D", "E"]);
   })
 
-  it("will start iterating from the awaited batch", async () => {
-    await ready;
-    const select = vi.fn(User.connection.select.bind(User.connection));
-    const { connection } = User as { connection: { select: unknown } };
+  describe("lazy", () => {
+    class User extends connect() {
+      name = str();
+      boss = str(optional);
+    }
 
-    connection.select = select;
+    class Admin extends User {
+      static table = "user";
+      static subset = { boss: "root" };
+    }
 
-    const batches = User.query({ id: asc() }, 2);
-    const first = await batches;
-    const all = [];
+    const ready = (async () => {
+      for (const name of ["A", "B", "C"])
+        await User.insert({ name });
+    })();
 
-    for await (const batch of batches)
-      all.push(batch);
+    const names = (rows: { name: string }[]) => rows.map(x => x.name);
 
-    delete (connection as { select?: unknown }).select;
+    function spy(){
+      const select = vi.fn(User.connection.select.bind(User.connection));
 
-    expect(all[0]).toBe(first);
-    expect(select).toHaveBeenCalledTimes(3);
+      Object.defineProperty(User.connection, "select", { value: select, configurable: true });
+
+      return select;
+    }
+
+    it("will not select until awaited", async () => {
+      await ready;
+      const select = spy();
+      const users = User.query({ id: asc() }, 2);
+
+      await Promise.resolve();
+      expect(select).not.toHaveBeenCalled();
+
+      expect(names(await users)).toEqual(["A", "B"]);
+      expect(select).toHaveBeenCalledTimes(1);
+    })
+
+    it("will select again each time", async () => {
+      await ready;
+      const select = spy();
+      const users = User.query({ id: asc() });
+
+      expect(names(await users)).toEqual(["A", "B", "C"]);
+
+      const { id } = await User.insert({ name: "D" });
+
+      expect(names(await users)).toEqual(["A", "B", "C", "D"]);
+      expect(await collect(users)).toEqual([["A", "B", "C", "D"]]);
+      expect(select).toHaveBeenCalledTimes(3);
+
+      await User.delete(id);
+    })
+
+    it("will be a thenable Query", async () => {
+      await ready;
+      const users = User.query({ name: "A" });
+
+      expectTypeOf(users).toEqualTypeOf<Type.Query<User>>();
+      expect(users).not.toBeInstanceOf(Promise);
+      expect(users).toBeInstanceOf(Query);
+      expect(Object.prototype.toString.call(users)).toBe("[object Query]");
+      expect(names(await (async () => users)())).toEqual(["A"]);
+      expect(names(await Promise.all([users]).then(([rows]) => rows))).toEqual(["A"]);
+    })
+
+    it("will outline the read", async () => {
+      await ready;
+
+      expect(String(User.query())).toBe("from User\norder id desc");
+      expect(String(User.query({ name: "A", boss: isNull(), id: asc() }, 2, 1))).toBe(
+        'from User\nwhere name = "A"\nwhere boss IS NULL\norder id asc\nlimit 2\noffset 1'
+      );
+      expect(String(Admin.query({ name: "A" }))).toBe('from Admin\nwhere name = "A"\nwhere boss = "root"');
+
+      const select = spy();
+
+      expect(String(User.query({ id: asc() }, 2))).toBe("from User\norder id asc\nlimit 2");
+      expect(select).not.toHaveBeenCalled();
+    })
   })
 
   it("will iterate independently", async () => {
@@ -1397,14 +1459,10 @@ describe("batches", () => {
     expect(await collect(User.query({ id: asc() }, 0))).toEqual([["A", "B", "C", "D", "E"]]);
   })
 
-  it("will not iterate without a limit", async () => {
+  it("will iterate one batch without a limit", async () => {
     await ready;
-    const rows = User.query({ name: "A" });
 
-    // @ts-expect-error
-    rows[Symbol.asyncIterator];
-
-    expect(Symbol.asyncIterator in rows).toBe(false);
+    expect(await collect(User.query({ id: asc() }))).toEqual([["A", "B", "C", "D", "E"]]);
   })
 })
 

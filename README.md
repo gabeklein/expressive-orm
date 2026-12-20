@@ -345,6 +345,9 @@ const users = await User.query({
 
 for await (const batch of User.query({ age: greaterThan(17) }, 100))
   console.log(batch.length);
+
+const page = User.query({ admin: true }, 20);  // nothing selected yet
+await page;                                   // selected now
 ```
 
 `query` and `insert` return plain rows: decoded values by property, a relation as its id, frozen. `insert` returns the stored row, with its `id` and database defaults. `query` with a filter needs only the driver's `select`, so it runs on any connection, a forwarding one included. `one(where?, expect?)` resolves the live entity instead - the [reference](#references) `get(id)` would give - settling a loaded one with the fetched row; it takes a filter, never an id.
@@ -353,7 +356,7 @@ Without a filter, `query`, `load` and `one` take the newest first: by the class'
 
 A read with a `limit` - `one` included - always has one order: the filter's `asc()` / `desc()`, else the newest first, then by `id` to break ties. So the same call returns the same rows, and batches line up.
 
-`query(where, limit, offset?)` resolves its first `limit` rows when awaited. Iterated with `for await`, it yields every match a batch of `limit` at a time - the awaited batch first, then one select per batch from where it left off, until a batch comes back short. Its first select runs at the call, whichever way it is used. Batches move by offset: a row inserted or deleted ahead of the reader shifts the rest, so a loop that deletes what it reads should re-read from the start rather than iterate. A `limit` of `0` reads every match in one batch. Without a `limit`, `query` is a plain promise. `Results` is a promise, so an `async` function returning one hands back only the first batch - return it from a plain function to keep it iterable. For live entities in batches, read ids with `query` and `load({ id: isIn(ids) })`.
+`query(where?, limit?, offset?)` is a read held as a value - a `Type.Query`. Nothing is selected until it is awaited or iterated, and each time selects again, so one can be kept and read later. Awaited, it resolves up to `limit` rows. Iterated with `for await`, it yields every match a batch of `limit` at a time, advancing by offset, until a batch comes back short. `String(query)` outlines the read. The filter object's type is `Type.Filter`. Batches move by offset: a row inserted or deleted ahead of the reader shifts the rest. Without a `limit`, every match is one batch. It is a thenable, not a `Promise`, so an `async` function returning one hands back its rows. For live entities in batches, read ids with `query` and `load({ id: isIn(ids) })`.
 
 ```ts
 await User.insert(row, { conflict: "update" });                     // upsert on the primary key

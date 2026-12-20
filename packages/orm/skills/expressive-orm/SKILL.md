@@ -148,7 +148,7 @@ Operators: `equal`, `notEqual`, `greaterThan`, `greaterThanOrEqual`, `lessThan`,
 
 Without a filter, `query()`, `load()` and `one()` take the newest first - by the class's `date.created()` column, else an incrementing `id`; with neither, `one()` throws asking for a filter. A filter with a condition drops that order; add `asc()` / `desc()`. A read with a `limit` is always totally ordered, ties broken by `id`. `undefined`, as a value or an operator's argument, drops its condition.
 
-With a `limit`, `query` returns `Type.Results` - awaited, the first batch; `for await`, every match. Batches move by offset - don't delete what you iterate; re-read instead. There is no batched `load`; read ids by `query`, then `load({ id: isIn(ids) })`.
+`query(where?, limit?, offset?)` returns a `Type.Query<T>` - a lazy read, not a `Promise`; annotate a filter object as `Type.Filter<T>`. Nothing is selected until it is awaited or iterated, and each time selects again. Awaited, up to `limit` rows; `for await`, every match in batches of `limit` (one batch without a limit). Batches move by offset - don't delete what you iterate; re-read instead. There is no batched `load`; read ids by `query`, then `load({ id: isIn(ids) })`.
 
 On `Memory`, `isLike` is case-sensitive (SQLite's is ASCII case-insensitive) and `notIn([])` skips rows without a value (SQL matches every row).
 

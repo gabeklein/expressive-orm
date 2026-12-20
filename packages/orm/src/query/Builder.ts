@@ -84,22 +84,10 @@ class Builder {
     const runner = (...args: unknown[]) => {
       const params = this.accept(args);
       const get = () => statement.all(params).then(rows => Promise.all(rows.map(row => this.parse(row))));
-      const query = create(Query.prototype) as Query;
-
-      assign(query, {
+      const query = thenable<unknown, {}>(() => this.returns ? get() : statement.run(params), {
         params,
-        toString: statement.toString,
-        then: (resolve, reject) => {
-          const run = this.returns ? get() : statement.run(params);
-          return run.then(resolve, reject);
-        },
-        catch: reject => query.then(undefined, reject),
-        finally: done => query.then(
-          value => Promise.resolve(done?.()).then(() => value),
-          error => Promise.resolve(done?.()).then(() => { throw error; })
-        ),
-        [Symbol.toStringTag]: "Query"
-      } as Query);
+        toString: statement.toString
+      }) as Query;
 
       if (this.returns)
         assign(query, {
@@ -579,6 +567,20 @@ function assigns(data: Builder.Insert){
   return Array.from(data, ([field, value]) => `  ${field.key}: ${render(value)}`);
 }
 
+function thenable<T, X extends {}>(run: () => Promise<T>, members: X): Promise<T> & X {
+  const query = create(Query.prototype) as Promise<T>;
+
+  return assign(query, {
+    then: (resolve, reject) => run().then(resolve, reject),
+    catch: reject => query.then(undefined, reject),
+    finally: done => query.then(
+      value => Promise.resolve(done?.()).then(() => value),
+      error => Promise.resolve(done?.()).then(() => { throw error; })
+    ),
+    [Symbol.toStringTag]: "Query"
+  } as Promise<T>, members);
+}
+
 function unsupported(builder: Builder): Builder.Statement {
   async function fail(): Promise<never> {
     throw new Error("Query needs a connection with prepare() to run.");
@@ -592,5 +594,6 @@ function unsupported(builder: Builder): Builder.Statement {
 }
 
 export {
-  Builder
+  Builder,
+  thenable
 };
