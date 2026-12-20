@@ -19,7 +19,7 @@ attorney.payments                        // the list of Payment.where({ attorney
 await User.query({ role: "admin" }, 50)  // rows and keyset paging - as on main
 ```
 
-Two lazy reads, one per kind of result: `where` gives entities, `query` gives rows. The class, a list and a row query share one contract - `where`, `query`, `one`, `count`, `insert` - and everywhere `where` answers entities and `query` rows.
+Two lazy reads, one per kind of result: `where` gives entities, `query` gives rows. A row query only reads and narrows rows; `one`, `count` and `insert` under a filter live on the list, which reaches its rows through `query()`.
 
 ## On `main`, unreleased
 
@@ -35,7 +35,7 @@ Each is its own PR into `main`.
 
 4. **`where`** (#136, merged). `Class.where(filter, limit?)` returns a `Type.List` - the lazy entity list.
 5. **Relations are lists** (#137, merged). `many()` returns that list, kept per entity.
-6. **Align the row query** (#138, open). `Type.Query` gains `where`, loses its unreleased `load`; a contradicting `insert` throws. `Class.load` is marked deprecated.
+6. **Rows only** (#138, open). `Type.Query` loses its unreleased `load`, `one`, `count`, `insert` and outline; a contradicting `insert` rejects. `Class.load` is marked deprecated.
 7. **Declared filter and order.** `many(Class, filter)`.
 8. **Docs.** README and skill lead with `where`; `query` is the row read.
 9. **App migration.**
@@ -59,10 +59,11 @@ Following is weak. Each member's listener holds a `WeakRef` to the list and remo
 - `Many<T, K>` extends `Type.List<T, K>` and `PromiseLike` of it - an interface, since an alias resolved circularly for a class with two relations to another. It keeps `load` as a deprecated member, since relations released with it.
 - `set(() => this.attorney.payments)` on a view waits for the load; `set(..., true)` loads when the view is created. On a `Type` the same field is not a column, and eager there costs a select per entity.
 
-### Align the row query (step 6)
+### Rows only (step 6)
 
-- `Type.Query` gets `where(more, limit?)`, the entities of its scope - `true` for its own filter. It throws on a query resumed after a row. Its `load` goes - unreleased, and `where` replaces it.
-- `insert` throws on a value contradicting a filled key, on a query and a list alike. Replaces "the query wins silently".
+- `Type.Query` keeps await, iteration, `more()` and `query(more)`. Its `load`, `one`, `count`, `insert` and `String()` outline go - unreleased, and duplicates of the list's. There is no call from a row query to a list.
+- `Type.Fills` is not exported.
+- A list's `insert` rejects a value contradicting a filled key. Replaces "the query wins silently".
 - `Class.load` stays as released, a plain array, marked `@deprecated` towards `await Class.where(filter, limit)`.
 
 ### Declared filter and order (step 7)
@@ -173,7 +174,7 @@ const claimant = await claim.claimants.one({ id: asc() });
 3. The filter is required; `true` reads every row.
 4. A contradicting `insert` throws.
 5. No `list` export and no `list()` method. No `for`, `are`, `has` or `all`.
-6. `count` and `one` are members of the lazy values, and stay as statics.
+6. `count` and `one` are members of the list, and stay as statics. The row query has neither.
 7. The row value is `Type.Query<T>`; the filter object is `Type.Filter<T>`.
 8. No numeric offset on `query`. Resume is a row, or `more()`.
 9. The type is `Type.List<T, K>`; `Many` becomes its alias. `many(Class, filter)` is approved.
@@ -185,11 +186,11 @@ const claimant = await claim.claimants.one({ id: asc() });
 |---|---|---|
 | `Class.query(object)` returns a lazy `Type.Query<T>`; `Type.Results` folds in | breaking: lazy, not a `Promise` | #131 |
 | keyset batches, `more()`, row `from`; no numeric offset | breaking: offset gone | #114 |
-| `query`, `one`, `count`, `insert` on a `Type.Query` | new members | #132 |
+| `query(more)` on a `Type.Query` | new member | #132 |
 | default newest-first order kept under a filter | breaking: order of filtered reads | #132 |
 | `Class.where(filter, limit?)` and `Type.List<T, K>` | new static, new type | #136 |
 | `many()` holds a `Type.List`; `Many` is its alias | breaking: a relation is an array, not an object of methods | step 5 |
-| `Type.Query.where`; `Type.Query.load` removed | unreleased surface revised | step 6 |
-| `insert` through a scope throws on a contradiction | unreleased behaviour revised | step 6 |
-| `Class.load` deprecated | deprecation | step 6 |
+| `Type.Query` is rows only - no `load`, `one`, `count`, `insert`, outline; `Type.Fills` unexported | unreleased surface revised | #138 |
+| a list's `insert` rejects a contradiction | unreleased behaviour revised | #138 |
+| `Class.load` deprecated | deprecation | #138 |
 | `many(Class, filter)` | new parameter | step 7 |
