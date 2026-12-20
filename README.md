@@ -427,7 +427,7 @@ const users = await User.load({ admin: true }, 20); // entities, in one select
 await users[0].set({ age: 36 });
 ```
 
-`Type.load(where?, limit?, offset?)` is `query` returning entities: the same filter and order, one select for the whole call. An entity already in the identity map settles the fetched row and is returned as is; the rest join the map loaded. Omit `limit` for every match.
+`Type.load(where?, limit?, offset?)` is `query` returning entities: the same filter and order, one select for the whole call. An entity already in the identity map settles the fetched row and is returned as is; the rest join the map loaded. Omit `limit`, or pass `Infinity`, for every match; a `limit` of `0` loads nothing, as with `query`.
 
 ## Relations
 

@@ -1848,6 +1848,16 @@ describe("query value", () => {
       expect(titles(await Post.query({ id: asc() }, Infinity).load())).toEqual(["A", "B", "C", "D"]);
     })
 
+    it("will limit the class's load the same way", async () => {
+      await ready;
+      const select = spy();
+
+      expect(await Post.load({ id: asc() }, 0)).toEqual([]);
+      expect(select).not.toHaveBeenCalled();
+      expect(titles(await Post.load({ id: asc() }, Infinity))).toEqual(["A", "B", "C", "D"]);
+      expect(titles(await Post.load({ id: asc() }, Infinity, 2))).toEqual(["C", "D"]);
+    })
+
     it("will find one entity", async () => {
       const { ann } = await ready;
       const posts = Post.query({ author: ann.id });

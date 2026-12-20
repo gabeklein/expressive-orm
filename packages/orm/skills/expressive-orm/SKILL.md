@@ -192,7 +192,7 @@ await user;                                  // the entity
 const users = await User.load({ admin: true }, 20);   // entities, one select
 ```
 
-`Type.load(where?, limit?, offset?)` - `query`'s filter and order, resolving entities. A loaded entity settles the fetched row and is returned itself; others join the identity map. Prefer it over `query` plus `get(id)` per row.
+`Type.load(where?, limit?, offset?)` - `query`'s filter and order, resolving entities; `limit` reads as `query`'s does - `0` nothing, `Infinity` or omitted every match. A loaded entity settles the fetched row and is returned itself; others join the identity map. Prefer it over `query` plus `get(id)` per row.
 
 `Type.get(id)` is synchronous through the identity map. A placeholder's columns suspend (a read throws a promise; an effect or a React component waits). In a Model, `get(User, id)` or `this.get(User, id)` resolves the same way. `User.get()` with no id stays Model's context lookup.
 

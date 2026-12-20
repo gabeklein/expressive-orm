@@ -889,7 +889,7 @@ abstract class Type extends Model {
    * Find live entities matching a filter - one select for the whole call.
    *
    * Filters and orders as `query` does. A loaded entity settles its fetched row and is returned as is; others are created and loaded.
-   * Omit `limit` for every match.
+   * Omit `limit`, or pass `Infinity`, for every match. A `limit` of `0` loads nothing, without a select.
    *
    * @example
    * const posts = await Post.load({ author: user }, 20);
@@ -901,7 +901,10 @@ abstract class Type extends Model {
     limit?: number,
     offset?: number
   ): Promise<T[]> {
-    const rows = await select(this, where, limit, offset);
+    if (limit === 0)
+      return [];
+
+    const rows = await select(this, where, limit === Infinity ? undefined : limit, offset);
 
     return Promise.all(rows.map(async raw => {
       const values = await decode(this, raw);
@@ -1056,7 +1059,7 @@ function scope<T extends Type>(type: Type.Class<T>, where: Type.Filter<T> | unde
       if (offset === undefined && from.after)
         throw new Error(`${type.name}.query() resumed after a row needs an offset to load.`);
 
-      return max === 0 ? [] : type.load(narrow(where, more) as Type.Filter<T>, max === Infinity ? undefined : max, offset);
+      return type.load(narrow(where, more) as Type.Filter<T>, max, offset);
     },
     one: (more?: Type.Filter<T>, expect?: boolean) => type.one(narrow(where, more) as Type.Filter<T>, expect as true),
     count: (more?: Type.Filter<T>) => type.count(narrow(where, more) as Type.Filter<T>),

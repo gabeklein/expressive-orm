@@ -8,4 +8,4 @@ A `Type.Query` can be narrowed, read and inserted into. `query(more, limit?, fro
 
 `many()` is now such a query - `author.posts` is `Post.query({ author })`. It keeps `query`, `load`, `one` and `insert`, gains `count`, `more()` and iteration, and awaited resolves its rows.
 
-Breaking: a read without `asc()` / `desc()` is newest first even when it filters - before, an unlimited read with a condition came back in storage order. A `many()` field is a thenable, so an `async` function returning one resolves to rows.
+Breaking: a read without `asc()` / `desc()` is newest first even when it filters - before, an unlimited read with a condition came back in storage order. A `many()` field is a thenable, so an `async` function returning one resolves to rows. `Class.load(where, 0)` loads nothing, as `query` with a limit of `0` reads nothing - before, `0` meant every match; pass `Infinity` or omit the limit for that.
