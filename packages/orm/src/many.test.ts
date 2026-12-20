@@ -5,7 +5,6 @@ import { str } from './fields';
 import { Memory } from './memory';
 import { one } from './one';
 import { many } from './many';
-import { Query } from './query/Query';
 import { Type } from './Type';
 
 describe("many", () => {
@@ -97,20 +96,46 @@ describe("many", () => {
     expect(profile.user).toBe(alice);
   });
 
-  it("will be a query of the related rows", async () => {
+  it("will be a list of the related entities", async () => {
     await ready;
     const gabe = await User.get(1);
-    const batches = [];
+    const { profiles } = gabe;
 
-    for await (const batch of gabe.profiles)
-      batches.push(batch.map(p => p.bio));
+    expectTypeOf(profiles).toMatchTypeOf<Type.List<Profile, "user">>();
+    expect(Array.isArray(profiles)).toBe(true);
+    expect(await profiles.count()).toBe(2);
+    expect(() => profiles.length).toThrow(Promise);
 
-    expectTypeOf(gabe.profiles).toMatchTypeOf<Type.Query<Profile, "user">>();
-    expect(gabe.profiles).toBeInstanceOf(Query);
-    expect((await gabe.profiles).map(p => p.bio)).toEqual(["Writer", "Dev"]);
-    expect(batches).toEqual([["Writer", "Dev"]]);
-    expect(await gabe.profiles.count()).toBe(2);
-    expect(String(gabe.profiles)).toBe("from Profile\nwhere user = 1\norder id desc");
+    const loaded = await profiles;
+
+    expectTypeOf(loaded).toEqualTypeOf<Type.List<Profile, "user">>();
+    expect(loaded).toBe(profiles);
+    expect(loaded.map(p => p.bio)).toEqual(["Writer", "Dev"]);
+    expect(loaded[0]).toBe(await Profile.get(loaded[0].id));
+    expect(String(profiles.query())).toBe("from Profile\nwhere user = 1\norder id desc");
+  });
+
+  it("will follow an insert and a delete", async () => {
+    await ready;
+    const gabe = await User.get(1);
+    const profiles = await gabe.profiles;
+    const added = await profiles.insert({ bio: "Poet" });
+
+    expect(added.user).toBe(gabe);
+    expect(profiles.map(p => p.bio)).toEqual(["Poet", "Writer", "Dev"]);
+
+    await added.delete();
+
+    expect(profiles.map(p => p.bio)).toEqual(["Writer", "Dev"]);
+  });
+
+  it("will narrow to another list", async () => {
+    await ready;
+    const gabe = await User.get(1);
+    const devs = await gabe.profiles.where({ bio: "Dev" });
+
+    expect(devs.map(p => p.bio)).toEqual(["Dev"]);
+    expect(devs).not.toBe(gabe.profiles);
   });
 
   it("will insert through a narrower query", async () => {
