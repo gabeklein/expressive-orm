@@ -151,7 +151,7 @@ const claimant = await claim.claimants.one({ id: asc() });
 
 ## Open
 
-- A read of `length` awaits nothing on the server: `where` needs `WeakRef` and `FinalizationRegistry` in the runtime - confirm the app's targets have both.
+- `where` needs `WeakRef` and `FinalizationRegistry` in the runtime - confirm the app's targets have both.
 
 ## Later
 
