@@ -1815,37 +1815,30 @@ describe("query value", () => {
   })
 
   describe("reads", () => {
-    it("will load its entities", async () => {
+    it("will list its entities", async () => {
       const { ann } = await ready;
+      const select = spy();
       const posts = Post.query({ author: ann.id, id: asc() }, 2);
-      const loaded = await posts.load();
+      const list = posts.where(true);
+
+      expectTypeOf(list).toMatchTypeOf<Type.List<Post, "author">>();
+      expect(select).not.toHaveBeenCalled();
+
+      const loaded = await list;
 
       expect(titles(loaded)).toEqual(["A", "B"]);
-      expect(loaded[0]).toBeInstanceOf(Post);
       expect(loaded[0]).toBe(await Post.get(loaded[0].id));
-      expect(titles(await posts.load({ kind: "note" }))).toEqual(["A", "B"]);
-      expect(titles(await posts.load({}, 1, 1))).toEqual(["B"]);
+      expect(titles(await posts.where({ kind: "essay" }))).toEqual(["C"]);
+      expect(titles(await posts.where({ author: 0 }, 5))).toEqual(["A", "B", "C"]);
     })
 
-    it("will not load resuming after a row", async () => {
+    it("will not list without a filter, or resumed after a row", async () => {
       await ready;
       const [first] = await Post.query({ id: asc() }, 1);
-      const rest = Post.query({ id: asc() }, 2, first);
 
-      await expect(rest.load()).rejects.toThrow("Post.query() resumed after a row needs an offset to load.");
-      expect(titles(await rest.load({}, 2, 0))).toEqual(["A", "B"]);
-    })
-
-    it("will load nothing for a limit of 0, every match for Infinity", async () => {
-      await ready;
-      const select = spy();
-      const none = Post.query({ id: asc() }, 0);
-
-      expect(await none.load()).toEqual([]);
-      expect(await Post.query({ id: asc() }, 2).load({}, 0)).toEqual([]);
-      expect(select).not.toHaveBeenCalled();
-      expect(titles(await none.load({}, Infinity))).toEqual(["A", "B", "C", "D"]);
-      expect(titles(await Post.query({ id: asc() }, Infinity).load())).toEqual(["A", "B", "C", "D"]);
+      // @ts-expect-error
+      expect(() => Post.query().where()).toThrow("Post.where() needs a filter - pass true for every row.");
+      expect(() => Post.query({ id: asc() }, 2, first).where(true)).toThrow("Post.query() resumed after a row has no list - read its rows.");
     })
 
     it("will limit the class's load the same way", async () => {
@@ -1901,13 +1894,39 @@ describe("query value", () => {
       await post.delete();
     })
 
-    it("will keep its value over a given one", async () => {
+    it("will throw for a value its filter contradicts", async () => {
       const { ann, bob } = await ready;
-      const post = await Post.query({ author: bob.id }).insert({ title: "G", author: ann.id });
+      const posts = Post.query({ author: bob.id, kind: "note" });
 
-      expect(post.columns.author).toBe(bob.id);
+      expect(() => posts.insert({ title: "G", author: ann.id })).toThrow("Post.insert() was given author, which its filter sets to another value.");
+      expect(() => posts.insert({ title: "G", kind: "essay" })).toThrow("Post.insert() was given kind");
+      await expect((await posts.where(true)).insert({ title: "G", kind: "essay" })).rejects.toThrow("Post.insert() was given kind");
+      expect(await Post.count({ title: "G" })).toBe(0);
+    })
 
-      await post.delete();
+    it("will accept a value its filter already sets", async () => {
+      const { bob } = await ready;
+      const entity = await Author.get(bob.id);
+      const byId = await Post.query({ author: bob.id, kind: "note" }).insert({ title: "G", author: entity, kind: "note" });
+      const byEntity = await Post.query({ author: entity }).insert({ title: "G", author: bob });
+
+      expect(byId.columns.author).toBe(bob.id);
+      expect(byEntity.columns.author).toBe(bob.id);
+
+      await byId.delete();
+      await byEntity.delete();
+    })
+
+    it("will compare a date by its time", async () => {
+      class Visit extends connect() {
+        at = date();
+      }
+
+      const at = new Date("2026-01-02T03:04:05Z");
+      const visit = await Visit.query({ at }).insert({ at: new Date(at.getTime()) });
+
+      expect(visit.at.getTime()).toBe(at.getTime());
+      expect(() => Visit.query({ at }).insert({ at: new Date(0) })).toThrow("Visit.insert() was given at");
     })
 
     it("will fill a relation from a row", async () => {

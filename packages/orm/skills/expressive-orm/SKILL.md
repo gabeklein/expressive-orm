@@ -147,11 +147,11 @@ await User.delete({ age: lessThan(18) });           // resolves rows deleted; em
 
 Operators: `equal`, `notEqual`, `greaterThan`, `greaterThanOrEqual`, `lessThan`, `lessThanOrEqual`, `isLike`, `isIn`, `notIn`, `isNull`, `notNull`, `asc` / `desc`. A plain value is `equal`, `null` is `isNull`, an array applies each. `isLike` also matches a `json()` column's text.
 
-Unless the filter orders with `asc()` / `desc()`, `query()`, `load()` and `one()` take the newest first, filtered or not - by the class's `date.created()` column, else an incrementing `id`; with neither, reads are unordered and `one()` without a filter throws. A read with a `limit` is always totally ordered, ties broken by `id`. `undefined`, as a value or an operator's argument, drops its condition.
+Unless the filter orders with `asc()` / `desc()`, `query()`, `where()` and `one()` take the newest first, filtered or not - by the class's `date.created()` column, else an incrementing `id`; with neither, reads are unordered and `one()` without a filter throws. A read with a `limit` is always totally ordered, ties broken by `id`. `undefined`, as a value or an operator's argument, drops its condition.
 
 `query(where?, limit?, from?)` returns a `Type.Query<T>` - a lazy read, not a `Promise`; annotate a filter object as `Type.Filter<T>`. Nothing is selected until it is awaited or iterated, and each time selects again, so hold one and read it when needed; don't call it for a side effect. Awaited, up to `limit` rows; `for await`, every match in batches of `limit` (one batch without a limit, or with `Infinity`); `more()`, the batch after the one it last read. Returned from an `async` function it resolves to its rows - return it from a plain function to keep it. Batches continue from the last row's order values, so deleting or inserting while iterating doesn't shift them. To page across requests, pass the last row back as `from` - it survives JSON. A `null` in an order column, or a composite key as order, throws rather than page. There is no batched `load`; read ids by `query`, then `load({ id: isIn(ids) })`.
 
-A `Type.Query` is the class scoped to its filter - hold it, narrow it, read it, insert into it: `q.query(more, limit?, from?)` (a new query, nothing selected; `limit` and `from` default to `q`'s), `q.load(more?)`, `q.one(more?, expect?)`, `q.count(more?)`, `q.insert(values)`. Narrowing never widens: on a property both set, `q`'s plain value wins and any other condition of `q` applies beside the new one. `insert` is `Class.new` with `q`'s plain values filled (a value, an entity, an id, `equal(x)`) - they win over a given value, and its type makes them optional when the filter is written inline; operators, arrays, `null`, orders and a relation matched by an object fill nothing. `load` on a query resumed after a row needs an explicit offset. Prefer one held query over repeating a filter across `load`, `count` and `new`.
+A `Type.Query` is the class scoped to its filter - hold it, narrow it, read it, insert into it: `q.query(more, limit?, from?)` (a new query, nothing selected; `limit` and `from` default to `q`'s), `q.where(more, limit?)` (its entities as a `Type.List`; `true` for `q`'s own filter), `q.one(more?, expect?)`, `q.count(more?)`, `q.insert(values)`. Narrowing never widens: on a property both set, `q`'s plain value wins and any other condition of `q` applies beside the new one. `insert` is `Class.new` with `q`'s plain values filled (a value, an entity, an id, `equal(x)`) - a given value that differs throws, and its type makes them optional when the filter is written inline; operators, arrays, `null`, orders and a relation matched by an object fill nothing. `where` on a query resumed after a row throws. Prefer one held query over repeating a filter across `where`, `count` and `new`.
 
 On `Memory`, `isLike` is case-sensitive (SQLite's is ASCII case-insensitive) and `notIn([])` skips rows without a value (SQL matches every row).
 
@@ -189,10 +189,10 @@ await user;                                  // the entity
 ```
 
 ```ts
-const users = await User.load({ admin: true }, 20);   // entities, one select
+const users = await User.where({ admin: true }, 20);   // entities, one select
 ```
 
-`Type.load(where?, limit?, offset?)` - `query`'s filter and order, resolving entities; `limit` reads as `query`'s does - `0` nothing, `Infinity` or omitted every match. A loaded entity settles the fetched row and is returned itself; others join the identity map. Prefer it over `query` plus `get(id)` per row.
+`Type.where(filter, limit?)` - `query`'s filter and order, resolving entities as a `Type.List`; `limit` reads as `query`'s does - `0` nothing, `Infinity` or omitted every match. A loaded entity settles the fetched row and is returned itself; others join the identity map. Prefer it over `query` plus `get(id)` per row. `Type.load` is deprecated in its favour.
 
 `Type.get(id)` is synchronous through the identity map. A placeholder's columns suspend (a read throws a promise; an effect or a React component waits). In a Model, `get(User, id)` or `this.get(User, id)` resolves the same way. `User.get()` with no id stays Model's context lookup.
 
@@ -227,7 +227,7 @@ Entities are Models - observe them as in `expressive-mvc`. Await a lazy relation
 const editor = await post.get(async ($) => $.editor);
 ```
 
-For entities to show or keep, use `where` - not `load` plus reloads:
+For entities to show or keep, hold the `where` list - don't reload it:
 
 ```ts
 const admins = await User.where({ admin: true });

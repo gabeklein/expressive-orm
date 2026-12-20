@@ -46,7 +46,8 @@ function many<T extends Type, K extends keyof T = Related<T>>(Class: Type.Class<
         const list = (Class.where as Function).call(Class, { [fk]: subject.id }) as Many<T, K>;
 
         Object.defineProperty(list, "load", {
-          value: (where?: Type.Filter<T>, limit?: number, offset?: number) => list.query().load(where, limit, offset)
+          value: (where?: Type.Filter<T>, limit?: number, offset?: number) =>
+            (Class.load as Function).call(Class, { ...where, [fk]: subject.id }, limit, offset)
         });
 
         return handle = list;
