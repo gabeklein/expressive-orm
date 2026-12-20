@@ -1,7 +1,7 @@
 import { def } from "@expressive/mvc";
 
 import { getRelated } from "./one";
-import Type from "./Type";
+import Type, { type Fills, narrow } from "./Type";
 
 type Related<T> = {
   [K in Exclude<keyof T, keyof Type>]-?: T[K] extends Type | undefined ? K : never;
@@ -12,7 +12,7 @@ type Related<T> = {
  *
  * Awaitable until loaded, resolving the list itself.
  */
-interface Many<T extends Type, K extends keyof T> extends Type.List<T, K>, PromiseLike<Type.List<T, K>> {
+interface Many<T extends Type, K extends PropertyKey> extends Type.List<T, K>, PromiseLike<Type.List<T, K>> {
   /** @deprecated Await the relation, or `where()` on it, for its entities. */
   load(where?: Type.Filter<T>, limit?: number, offset?: number): Promise<T[]>;
 }
@@ -26,9 +26,26 @@ interface Many<T extends Type, K extends keyof T> extends Type.List<T, K>, Promi
  * @example
  * posts = many(Post);
  */
-function many<T extends Type, K extends keyof T = Related<T>>(Class: Type.Class<T>, field?: K){
+function many<T extends Type, K extends keyof T = Related<T>>(Class: Type.Class<T>, field?: K): Many<T, K>;
+/**
+ * The related entities a filter narrows and orders - the list, and everything read through it.
+ *
+ * `insert()` fills the filter's plain values beside the relation.
+ *
+ * @example
+ * posts = many(Post, { id: asc() });
+ */
+function many<T extends Type, F extends Type.Filter<T>, K extends keyof T = Related<T>>(Class: Type.Class<T>, where: F & Type.Filter<T>): Many<T, K | Fills<F>>;
+/** The related entities through a named relation, narrowed and ordered by a filter. */
+function many<T extends Type, F extends Type.Filter<T>, K extends keyof T = Related<T>>(Class: Type.Class<T>, field: K, where: F & Type.Filter<T>): Many<T, K | Fills<F>>;
+function many<T extends Type>(Class: Type.Class<T>, field?: PropertyKey | Type.Filter<T>, where?: Type.Filter<T>){
+  if (typeof field == "object") {
+    where = field;
+    field = undefined;
+  }
+
   return def((key, subject: Type) => {
-    let handle: Many<T, K> | undefined;
+    let handle: Many<T, any> | undefined;
 
     return {
       enumerable: false,
@@ -43,17 +60,18 @@ function many<T extends Type, K extends keyof T = Related<T>>(Class: Type.Class<
         if (!fields.has(fk))
           throw new Error(`Field ${fk} does not exist on ${Class.name}`);
 
-        const list = (Class.where as Function).call(Class, { [fk]: subject.id }) as Many<T, K>;
+        const scope = narrow({ [fk]: subject.id }, where);
+        const list = (Class.where as Function).call(Class, scope) as Many<T, any>;
 
         Object.defineProperty(list, "load", {
-          value: (where?: Type.Filter<T>, limit?: number, offset?: number) =>
-            (Class.load as Function).call(Class, { ...where, [fk]: subject.id }, limit, offset)
+          value: (more?: Type.Filter<T>, limit?: number, offset?: number) =>
+            (Class.load as Function).call(Class, narrow(scope, more), limit, offset)
         });
 
         return handle = list;
       }
     };
-  }) as Many<T, K>;
+  });
 }
 
 export { many };

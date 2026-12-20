@@ -445,6 +445,16 @@ class Post extends Type {
 
 `many(Other, key?)` is the [list](#lists) of the entities pointing back - `Other.where({ [key]: this })`, kept for the entity's life. Reading the field selects nothing; awaiting it, or reading `length` or an index, loads it once. `where`, `query`, `one` and `count` narrow it without loading it; `insert` creates the entity as `Type.new` does, foreign key filled, and adds it. `key` is needed only when `Other` has more than one relation to this class.
 
+A filter after the class, or after the key, narrows and orders the relation - the list and everything read through it. `insert` fills its plain values beside the foreign key.
+
+```ts
+class Author extends Type {
+  name = str();
+  posts = many(Post, "author", { title: asc() });
+  drafts = many(Post, "author", { draft: true });
+}
+```
+
 ```ts
 const author = await Author.new({ name: "Gabe" });
 const post = await author.posts.insert({ title: "Hello", editor: author }); // the entity
