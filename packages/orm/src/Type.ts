@@ -915,10 +915,10 @@ function settled(type: typeof Type, constraints: Type.Constraint[]): Type.Constr
   return added;
 }
 
-function scope<T extends Type>(type: Type.Class<T>, where: Type.Filter<T> | undefined, limit: number | undefined, offset = 0): Type.Query<T> {
+function scope<T extends Type>(type: Type.Class<T>, where: Type.Filter<T> | undefined, limit: number | undefined, offset: number): Type.Query<T> {
   const read = () => type["fetch"](where, limit, offset);
 
-  return thenable(read, {
+  const members = {
     toString(){
       const lines = [`from ${type.name}`];
       const order: string[] = [];
@@ -951,7 +951,9 @@ function scope<T extends Type>(type: Type.Class<T>, where: Type.Filter<T> | unde
         batch = await type["fetch"](where, limit, at);
       }
     }
-  });
+  };
+
+  return thenable(read, members);
 }
 
 function newest(type: typeof Type, where?: Type.Filter<any>): Type.Filter<any> | undefined {
