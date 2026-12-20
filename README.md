@@ -448,18 +448,21 @@ class Post extends Type {
 
 `author = one(Other)` stores `author_id` - `{ column }` names another, and two fields on one column throw - and loads the related entity with its parent; with `lazy`, on first read. A related entity is a reference: shared by every parent pointing at its row, never owned or destroyed by them. `set`, an insert or a filter takes an entity, an id or a row.
 
-`many(Other, key?)` is a query of the rows pointing back - `Other.query({ [key]: this })`, with everything a query has. Awaited or iterated it reads rows; `query`, `load`, `one` and `count` narrow it; `insert` creates the entity as `Type.new` does, foreign key filled. `key` is needed only when `Other` has more than one relation to this class.
+`many(Other, key?)` is the [list](#lists) of the entities pointing back - `Other.where({ [key]: this })`, kept for the entity's life. Reading the field selects nothing; awaiting it, or reading `length` or an index, loads it once. `where`, `query`, `one` and `count` narrow it without loading it; `insert` creates the entity as `Type.new` does, foreign key filled, and adds it. `key` is needed only when `Other` has more than one relation to this class.
 
 ```ts
 const author = await Author.new({ name: "Gabe" });
 const post = await author.posts.insert({ title: "Hello", editor: author }); // the entity
 
-await author.posts;                         // rows, equal to [post.columns]
-await author.posts.query({ title: "Hello" }); // narrower
-await author.posts.load();                  // entities, [post] itself
-await author.posts.one({ title: "Hello" }); // post
-console.log(post.author === author);        // true
+const posts = await author.posts;            // the list, loaded - [post] itself
+console.log(posts === author.posts);         // true
+await author.posts.where({ title: "Hello" }); // a narrower list
+await author.posts.query({ title: "Hello" }); // rows, equal to [post.columns]
+await author.posts.one({ title: "Hello" });  // post
+console.log(post.author === author);         // true
 ```
+
+Render a relation straight from its entity - a component or effect reading `author.posts` suspends until it loads, then follows its inserts, its deletes and its members. To load one before first render, hold it in a view: `posts = set(() => this.author.posts, true)`. `load()` on a relation is deprecated - await the relation, or a `where` on it.
 
 ## Entities are Models
 
@@ -529,7 +532,7 @@ page.get(({ drafts }) => {
 });
 ```
 
-A change to a member updates whatever read its slot, and a deleted member leaves. `insert(values)` creates the entity with the filter's plain values filled, as a query's `insert` does, and adds it where the list's order puts it when that order is one property, first otherwise; `insert(entity)` adds one as it is, whether or not it matches. A rejected insert leaves the list as it was, and a list not yet loaded holds nothing to add to. Nothing else joins: a row written elsewhere shows only in a new list. A list nothing holds is let go - following does not keep it.
+A change to a member updates whatever read its slot, and a deleted member leaves. `insert(values)` creates the entity with the filter's plain values filled, as a query's `insert` does, and adds it where the list's order puts it when that order is one property, first otherwise; `insert(entity)` adds one as it is, whether or not it matches. A rejected insert leaves the list as it was, and a list not yet loaded holds nothing to add to. Nothing else joins: a row written elsewhere shows only in a new list. A list nothing holds is let go - following does not keep it. A `many()` [relation](#relations) is a list its entity keeps.
 
 ## Query
 

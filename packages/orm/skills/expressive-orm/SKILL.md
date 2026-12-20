@@ -211,13 +211,13 @@ class Post extends Type {
 }
 
 const post = await author.posts.insert({ title: "Hello", editor: author }); // the entity
-await author.posts;                         // rows
-await author.posts.query({ title: "Hello" }, 20);
+const posts = await author.posts;           // the list of entities, loaded
+await author.posts.query({ title: "Hello" }, 20); // rows
 await author.posts.one({ title: "Hello" });
 ```
 
 - `one(Other)` stores `<field>_id` and loads the related entity with its parent - with `lazy`, on first read, suspending. Related entities are shared references. A write takes an entity, an id, or an object - inserted as a new related row when it has no `id`. A filter takes the same; an object without `id` matches by its fields.
-- `many(Other, key?)` - a `Type.Query` of `Other` with the foreign key as its filter: await or iterate it for rows, `query` / `load` / `one` / `count` to narrow, `insert` to add. `key` only when `Other` relates to this class more than once. `insert` is `Other.new` with the key filled - the entity at once, awaitable; read `.columns` for the row. It is a thenable - returned from an `async` function it resolves to rows.
+- `many(Other, key?)` - the `Type.List` of `Other` entities with the foreign key as its filter, one per entity for its life. Reading the field selects nothing; `await` it, or read it in an effect or component, to load it once. `where` / `query` / `one` / `count` narrow without loading; `insert` is `Other.new` with the key filled and adds the entity. `key` only when `Other` relates to this class more than once. Render `author.posts` directly - no view field mirroring it; `set(() => this.author.posts, true)` on a view loads it before first render. `load()` on a relation is deprecated. Server code that only needs a few rows uses `one`, `query` or `where(...)`, not the whole relation.
 
 ## Observe
 
