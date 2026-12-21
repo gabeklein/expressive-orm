@@ -1,5 +1,6 @@
 import { Model } from '@expressive/mvc';
-import { describe, expect, expectTypeOf, it } from 'vitest';
+import { listener } from '@expressive/mvc/observable';
+import { afterEach, describe, expect, expectTypeOf, it, vi } from 'vitest';
 
 import { num, str } from './fields';
 import { Memory } from './memory';
@@ -360,5 +361,293 @@ describe("errors", () => {
     const gabe = await User.new({});
 
     expect(() => gabe.articles).toThrow("Field foobar does not exist on Article");
+  });
+});
+
+describe("renewal", () => {
+  async function seeded(){
+    const select = vi.fn();
+
+    class Counted extends Memory {
+      select(...args: Parameters<Memory["select"]>){
+        return select(args[0]) || super.select(...args);
+      }
+    }
+
+    class Table extends Type {
+      static connection = Counted.new();
+    }
+
+    class Note extends Table {
+      static table = "note";
+      author = one(Author);
+      text = str();
+    }
+
+    class Author extends Table {
+      static table = "author";
+      name = str();
+      notes = many(Note, { id: asc() });
+    }
+
+    const ann = await Author.new({ name: "Ann" });
+
+    for (const text of ["A", "B"])
+      await Note.insert({ text, author: ann.id });
+
+    const seen: string[][] = [];
+    const read = () => ann.get(current => {
+      seen.push(current.notes.map(x => x.text));
+    });
+
+    select.mockClear();
+    vi.useFakeTimers({ toFake: ["Date"] });
+
+    return { Table, Note, ann, select, seen, read };
+  }
+
+  afterEach(() => {
+    vi.useRealTimers();
+    vi.restoreAllMocks();
+  });
+
+  const tick = () => new Promise(resolve => setTimeout(resolve));
+  const aged = () => vi.advanceTimersByTime(1000);
+
+  it("will select again when a reader returns", async () => {
+    const { Table, ann, select, seen, read } = await seeded();
+
+    read()();
+    await tick();
+    read()();
+    await tick();
+
+    expect(select).toHaveBeenCalledTimes(1);
+
+    await Table.connection.insert("note", { text: "C", author_id: ann.id });
+    aged();
+    read();
+
+    expect(seen).toEqual([["A", "B"], ["A", "B"]]);
+
+    await tick();
+
+    expect(seen).toEqual([["A", "B"], ["A", "B"], ["A", "B", "C"]]);
+    expect(select).toHaveBeenCalledTimes(2);
+  });
+
+  it("will not select again for the reader which loaded it", async () => {
+    const { select, seen, read } = await seeded();
+
+    read();
+    await tick();
+
+    expect(seen).toEqual([["A", "B"]]);
+    expect(select).toHaveBeenCalledTimes(1);
+  });
+
+  it("will select again after a reader which stayed through the load", async () => {
+    const { ann, select, read } = await seeded();
+    const stop = listener(ann.notes, () => {});
+
+    read()();
+    await tick();
+    stop();
+    aged();
+    read();
+    await tick();
+
+    expect(select).toHaveBeenCalledTimes(2);
+  });
+
+  it("will not select again for a reader arriving soon after it loads", async () => {
+    const { ann, select, read } = await seeded();
+
+    await ann.notes;
+    vi.advanceTimersByTime(999);
+    read();
+    await tick();
+
+    expect(select).toHaveBeenCalledTimes(1);
+  });
+
+  it("will not select again while a reader stays", async () => {
+    const { ann, select, seen, read } = await seeded();
+
+    read();
+    await tick();
+    read();
+    await ann.notes[0].set({ text: "A2" });
+    await tick();
+
+    expect(seen).toEqual([["A", "B"], ["A", "B"], ["A2", "B"], ["A2", "B"]]);
+    expect(select).toHaveBeenCalledTimes(1);
+  });
+
+  it("will not select again for a read nothing observes", async () => {
+    const { ann, select } = await seeded();
+
+    await ann.notes;
+    aged();
+
+    expect(ann.notes.length).toBe(2);
+    expect(ann.notes[0].text).toBe("A");
+    expect(select).toHaveBeenCalledTimes(1);
+  });
+
+  it("will not select again for a reader which reads no member", async () => {
+    const { ann, select } = await seeded();
+
+    await ann.notes;
+    aged();
+    ann.get(current => void current.notes)();
+
+    expect(ann.notes.length).toBe(2);
+
+    ann.get(current => void current.notes.where({ text: "A" }));
+    await tick();
+
+    expect(select).toHaveBeenCalledTimes(1);
+  });
+
+  it("will select again if a write lands during the select", async () => {
+    const { ann, select, read } = await seeded();
+    const [first, second] = await ann.notes;
+
+    aged();
+    select.mockImplementationOnce(async () => {
+      await first.set({ text: "A2" });
+
+      return [
+        { id: first.id, author_id: ann.id, text: "A" },
+        { id: second.id, author_id: ann.id, text: "B" }
+      ];
+    });
+    read();
+    await tick();
+
+    expect(first.text).toBe("A2");
+    expect(select).toHaveBeenCalledTimes(3);
+  });
+
+  it("will report a reader which throws", async () => {
+    const { Table, ann, read } = await seeded();
+    const failed = vi.spyOn(console, "error").mockImplementation(() => {});
+
+    await ann.notes;
+    aged();
+    await Table.connection.insert("note", { text: "C", author_id: ann.id });
+    listener(ann.notes, key => {
+      if (key === "length")
+        throw new Error("reader failed");
+    });
+    read();
+    await tick();
+
+    expect(ann.notes.length).toBe(3);
+    expect(failed).toHaveBeenCalledWith(new Error("reader failed"));
+  });
+
+  it("will select once for readers arriving together", async () => {
+    const { ann, select, read } = await seeded();
+
+    await ann.notes;
+    aged();
+    read()();
+    read()();
+    read();
+    await tick();
+
+    expect(select).toHaveBeenCalledTimes(2);
+  });
+
+  it("will not update a reader when nothing changed", async () => {
+    const { ann, seen, read } = await seeded();
+
+    await ann.notes;
+    aged();
+    read();
+    await tick();
+
+    expect(seen).toEqual([["A", "B"]]);
+  });
+
+  it("will drop a member no longer found", async () => {
+    const { ann, select, seen, read } = await seeded();
+    const [first, second] = await ann.notes;
+
+    aged();
+
+    select.mockResolvedValueOnce([{ id: second.id, author_id: ann.id, text: "B" }]);
+    read();
+    await tick();
+
+    expect(seen).toEqual([["A", "B"], ["B"]]);
+
+    await first.set({ text: "A2" });
+    await tick();
+
+    expect(seen).toEqual([["A", "B"], ["B"]]);
+  });
+
+  it("will load again if the select fails", async () => {
+    const { ann, select, seen, read } = await seeded();
+
+    await ann.notes;
+    aged();
+    select.mockRejectedValueOnce(new Error("offline"));
+    read();
+    await tick();
+
+    expect(seen).toEqual([["A", "B"], ["A", "B"]]);
+    expect(select).toHaveBeenCalledTimes(3);
+  });
+
+  it("will reject readers if the select keeps failing", async () => {
+    const { ann, select, read } = await seeded();
+    const [first] = await ann.notes;
+
+    aged();
+    select.mockRejectedValue(new Error("offline"));
+    read()();
+    await tick();
+
+    expect(() => ann.notes.length).toThrow(expect.any(Promise));
+    await expect(ann.notes).rejects.toThrow("offline");
+
+    select.mockReset();
+    await first.set({ text: "A2" });
+
+    expect((await ann.notes).map(x => x.text)).toEqual(["A2", "B"]);
+  });
+
+  it("will wait for a select in flight to insert", async () => {
+    const { Table, ann, read } = await seeded();
+
+    await ann.notes;
+    aged();
+    await Table.connection.insert("note", { text: "C", author_id: ann.id });
+    read();
+
+    await ann.notes.insert({ text: "D" });
+
+    expect(ann.notes.map(x => x.text)).toEqual(["A", "B", "C", "D"]);
+  });
+
+  it("will not select again for a list outside a relation", async () => {
+    const { Note, ann, select } = await seeded();
+    const notes = await Note.where({ author: ann });
+
+    class Page extends Model {
+      notes = notes;
+    }
+
+    const page = Page.new();
+
+    page.get(current => void current.notes.length)();
+    page.get(current => void current.notes.length);
+    await tick();
+
+    expect(select).toHaveBeenCalledTimes(1);
   });
 });

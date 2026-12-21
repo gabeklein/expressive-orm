@@ -458,6 +458,8 @@ class Post extends Type {
 
 `many(Other, key?)` is the [list](#lists) of the entities pointing back - `Other.where({ [key]: this })`, kept for the entity's life. Reading the field selects nothing; awaiting it, or reading `length` or an index, loads it once. `where`, `query`, `one` and `count` narrow it without loading it; `insert` creates the entity as `Type.new` does, foreign key filled, and adds it. `key` is needed only when `Other` has more than one relation to this class.
 
+A relation lives as long as its entity, so it selects again when opened. When an effect or component starts reading the members of a loaded relation nothing else is reading, it shows the members it has and selects again, then updates in place - rows written elsewhere join, rows no longer matching leave, an entity added by `insert(entity)` that does not match among them, and readers update only if something changed. That is one select each time a page showing the relation opens. A re-render, a second reader, a read outside an effect, a reader arriving within a second of the load, and one that only narrows it or inserts select nothing. A write through the ORM during the select makes it select again. A relation left on screen does not poll. A failed select unloads the relation - its readers load it again, and see the error as on a first load if it fails again. Only the relation and its members are read again - the entity's own fields and its `one()` targets are as they were last loaded, so read the entity itself with `Type.one(filter)` or `where` when a page opens.
+
 A filter after the class, or after the key, narrows and orders the relation - the list and everything read through it. `insert` fills its plain values beside the foreign key.
 
 ```ts
@@ -551,7 +553,7 @@ page.get(({ drafts }) => {
 });
 ```
 
-A change to a member updates whatever read its slot, and a deleted member leaves. `insert(values)` creates the entity as `Type.new` does, with each property the filter sets to a plain value filled - a value, an entity, an id or `equal(x)` - and adds it where the list's order puts it when that order is one property, first otherwise; `insert(entity)` adds one as it is, whether or not it matches. Given a different value for a filled property, it rejects; operators, arrays, `null`, orders and a relation matched by an object of its fields fill nothing. A rejected insert leaves the list as it was, and a list not yet loaded holds nothing to add to. Nothing else joins: a row written elsewhere shows only in a new list. A list nothing holds is let go - following does not keep it. A `many()` [relation](#relations) is a list its entity keeps.
+A change to a member updates whatever read its slot, and a deleted member leaves. `insert(values)` creates the entity as `Type.new` does, with each property the filter sets to a plain value filled - a value, an entity, an id or `equal(x)` - and adds it where the list's order puts it when that order is one property, first otherwise; `insert(entity)` adds one as it is, whether or not it matches. Given a different value for a filled property, it rejects; operators, arrays, `null`, orders and a relation matched by an object of its fields fill nothing. A rejected insert leaves the list as it was, and a list not yet loaded holds nothing to add to. Nothing else joins: a row written elsewhere shows only in a new list, or in a relation when it is [opened again](#relations). A list nothing holds is let go - following does not keep it. A `many()` [relation](#relations) is a list its entity keeps.
 
 ## Query
 

@@ -1,7 +1,7 @@
 import { def } from "@expressive/mvc";
 
 import { getRelated } from "./one";
-import Type, { type Fills, narrow } from "./Type";
+import Type, { type Fills, held, narrow } from "./Type";
 
 type Related<T> = {
   [K in Exclude<keyof T, keyof Type>]-?: T[K] extends Type | undefined ? K : never;
@@ -61,7 +61,7 @@ function many<T extends Type>(Class: Type.Class<T>, field?: PropertyKey | Type.F
           throw new Error(`Field ${fk} does not exist on ${Class.name}`);
 
         const scope = narrow({ [fk]: subject.id }, where);
-        const list = (Class.where as Function).call(Class, scope) as Many<T, any>;
+        const list = held(Class, scope, undefined, true) as unknown as Many<T, any>;
 
         Object.defineProperty(list, "load", {
           value: (more?: Type.Filter<T>, limit?: number, offset?: number) =>

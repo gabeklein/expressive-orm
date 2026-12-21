@@ -251,6 +251,9 @@ let DETACHED: Connection | undefined;
 const HANDLED = new WeakSet<object>();
 const AWAITED = new WeakSet<Type>();
 const PENDING = new WeakSet<Type>();
+const FRESH = 1000;
+
+let written = 0;
 
 async function decode(type: typeof Type, row: Record<string, any>, partial?: boolean) {
   const values: Record<string, unknown> = {};
@@ -395,6 +398,8 @@ function shared(type: typeof Type) {
 }
 
 function drop(type: typeof Type, key: unknown) {
+  written++;
+
   for (const [, entity] of siblings(type, key))
     retire(entity, key);
 }
@@ -741,6 +746,7 @@ abstract class Type extends Model {
 
     register(this);
     await connection.update(ref, locate(this, id), row);
+    written++;
     await spread(this, slot(id), row);
   }
 
@@ -769,6 +775,8 @@ abstract class Type extends Model {
     register(this);
 
     const inserted = await connection.insert(ref, input, true, options && conflict(this, given, set, options));
+
+    written++;
 
     if (!inserted)
       return;
@@ -1122,7 +1130,7 @@ class Entities<T> extends Array<T> {
   }
 }
 
-const FOLLOWED = new FinalizationRegistry<Array<() => unknown>>(stops => stops.forEach(stop => stop()));
+const FOLLOWED = new FinalizationRegistry<Map<Type, () => unknown>>(stops => stops.forEach(stop => stop()));
 
 function given(type: typeof Type, where: unknown): Type.Filter<any> {
   if (where === true)
@@ -1173,16 +1181,81 @@ function position(type: typeof Type, where: Type.Filter<any>, list: Record<strin
   return index < 0 ? list.length : index;
 }
 
-function held<T extends Type>(type: Type.Class<T>, where: Type.Filter<T>, limit?: number): Type.List<T, any> & PromiseLike<Type.List<T, any>> {
+function held<T extends Type>(type: Type.Class<T>, where: Type.Filter<T>, limit?: number, renews?: boolean): Type.List<T, any> & PromiseLike<Type.List<T, any>> {
   const list = new Entities<T>();
   const weak = new WeakRef<Type[]>(list);
-  const stops: Array<() => unknown> = [];
+  const stops = new Map<Type, () => unknown>();
   let ready = false;
+  let loaded = 0;
+  let due = false;
+  let renewing = false;
   let pending: Promise<unknown> | undefined;
 
   const add = (item: T, index: number) => {
     list.splice(index, 0, item);
-    stops.push(follow(weak, item));
+    stops.set(item, follow(weak, item));
+  };
+
+  const signal = (key: string) => {
+    try {
+      event(list, key);
+    }
+    catch (error) {
+      console.error(error);
+    }
+  };
+
+  const renew = () => {
+    renewing = true;
+    pending = (async () => {
+      let items: T[];
+      let mark: number;
+
+      do {
+        mark = written;
+        items = await type.load(where, limit);
+      }
+      while (mark != written);
+
+      const before = [...list];
+      const found = new Set(items);
+
+      for (const item of before)
+        if (!found.has(item)) {
+          stops.get(item)!();
+          stops.delete(item);
+        }
+
+      list.length = 0;
+
+      for (const item of items)
+        if (stops.has(item))
+          list.push(item);
+        else
+          add(item, list.length);
+
+      if (before.length != items.length || items.some((item, index) => before[index] !== item)) {
+        for (let index = Math.max(before.length, items.length); index--;)
+          signal(String(index));
+
+        signal("length");
+      }
+    })().catch(() => {
+      const size = list.length;
+
+      stops.forEach(stop => stop());
+      stops.clear();
+      list.length = 0;
+      ready = false;
+      pending = undefined;
+
+      for (let index = size; index--;)
+        signal(String(index));
+
+      signal("length");
+    }).finally(() => {
+      renewing = false;
+    });
   };
 
   const load = () => {
@@ -1190,6 +1263,7 @@ function held<T extends Type>(type: Type.Class<T>, where: Type.Filter<T>, limit?
       pending = type.load(where, limit).then(items => {
         items.forEach(add);
         ready = true;
+        loaded = Date.now();
         return proxy;
       }, error => {
         pending = undefined;
@@ -1234,7 +1308,14 @@ function held<T extends Type>(type: Type.Class<T>, where: Type.Filter<T>, limit?
     }
   });
 
-  observer(list, true);
+  const { listeners } = observer(list, true);
+
+  if (renews)
+    listeners.set = function(key, value){
+      due ||= !this.size;
+      return Map.prototype.set.call(this, key, value);
+    };
+
   FOLLOWED.register(list, stops);
 
   const proxy: any = new Proxy(list, {
@@ -1242,8 +1323,17 @@ function held<T extends Type>(type: Type.Class<T>, where: Type.Filter<T>, limit?
       if (key == "then")
         return ready ? undefined : (done: any, failed: any) => load().then(done, failed);
 
-      if (!ready && (key == "length" || typeof key == "string" && /^\d+$/.test(key)))
-        throw load();
+      if (key == "length" || typeof key == "string" && /^\d+$/.test(key)) {
+        if (!ready)
+          throw load();
+
+        if (due && listeners.size) {
+          due = false;
+
+          if (!renewing && Date.now() - loaded >= FRESH)
+            renew();
+        }
+      }
 
       const value = Reflect.get(target, key, receiver);
 
@@ -1360,6 +1450,7 @@ async function persist(entity: Type, patch: Type.Update<Type>) {
   const key = slot(entity.id);
 
   await type.connection.update(type.ref, locate(type, entity.id), row);
+  written++;
 
   const values = await decode(type, row, true);
 
@@ -1561,6 +1652,7 @@ export {
   narrow,
   newest,
   select,
+  held,
   Type,
   Type as default,
   Columns,
