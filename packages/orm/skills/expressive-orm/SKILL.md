@@ -129,10 +129,13 @@ Requests carry the class's key and field properties - `{ op, type: "Post", where
 ```ts
 const gabe = await User.insert({ name: "Gabe", email: "gabe@example.com", age: 35 });
 
+await User.where({ name: [isLike("G%"), asc()], age: [greaterThan(17), lessThan(65)] }, 10); // entities
+await User.where(true);                        // every user
+
 await User.one({ email: "gabe@example.com" }); // the entity; throws if not found
 await User.one({ name: "Nobody" }, false);     // undefined if not found
 
-await User.query({ name: [isLike("G%"), asc()], age: [greaterThan(17), lessThan(65)] }, 10);
+await User.query({ admin: true }, 10);         // plain rows
 
 for await (const batch of User.query({ admin: true }, 100)) batch.length; // every match, 100 per select
 await User.query({ admin: true }, 100, last);                              // the 100 after a row
@@ -143,13 +146,15 @@ await User.update({ admin: false }, { age: 0 });    // resolves rows changed
 await User.delete({ age: lessThan(18) });           // resolves rows deleted; empty query throws
 ```
 
-`query` and `insert` return plain rows - frozen, decoded by property, a relation as its id. `insert` returns the stored row with `id` and defaults. `query(where?, limit?, from?)` needs only the driver's `select`, so it works on a forwarding connection; `query(callback)`, `count`, and `update` / `delete` by filter run as a `Query` and need `prepare`. `one(where?, expect?)` resolves the live entity, as `load(where, 1)` - it takes a filter only; use `get(id)` for an id. For a row by id, `query({ id })`.
+Read entities with `where`, rows with `query` - the same filter, order and `limit`. `where(filter, limit?)` resolves entities in one select, as a `Type.List`; the filter is required, `true` for every row. A loaded entity settles the fetched row and is returned itself; others join the identity map. Not awaited it selects nothing - see Observe. `one(where?, expect?)` resolves one entity, as `where(where, 1)` - it takes a filter only; use `get(id)` for an id. Default to `where`; reach for `query` when the rows leave as data - a response, an export, a large scan. `Type.load` is deprecated for `where`.
+
+`query` and `insert` return plain rows - frozen, decoded by property, a relation as its id. `insert` returns the stored row with `id` and defaults. `query(where?, limit?, from?)` needs only the driver's `select`, so it works on a forwarding connection; `query(callback)`, `count`, and `update` / `delete` by filter run as a `Query` and need `prepare`. For a row by id, `query({ id })`.
 
 Operators: `equal`, `notEqual`, `greaterThan`, `greaterThanOrEqual`, `lessThan`, `lessThanOrEqual`, `isLike`, `isIn`, `notIn`, `isNull`, `notNull`, `asc` / `desc`. A plain value is `equal`, `null` is `isNull`, an array applies each. `isLike` also matches a `json()` column's text.
 
 Unless the filter orders with `asc()` / `desc()`, `query()`, `where()` and `one()` take the newest first, filtered or not - by the class's `date.created()` column, else an incrementing `id`; with neither, reads are unordered and `one()` without a filter throws. A read with a `limit` is always totally ordered, ties broken by `id`. `undefined`, as a value or an operator's argument, drops its condition.
 
-`query(where?, limit?, from?)` returns a `Type.Query<T>` - a lazy read, not a `Promise`; annotate a filter object as `Type.Filter<T>`. Nothing is selected until it is awaited or iterated, and each time selects again, so hold one and read it when needed; don't call it for a side effect. Awaited, up to `limit` rows; `for await`, every match in batches of `limit` (one batch without a limit, or with `Infinity`). Returned from an `async` function it resolves to its rows - return it from a plain function to keep it. Batches continue from the last row's order values, so deleting or inserting while iterating doesn't shift them. To page across requests, pass the last row back as `from` - it survives JSON. A `null` in an order column, or a composite key as order, throws rather than page. There is no batched `load`; read ids by `query`, then `load({ id: isIn(ids) })`.
+`query(where?, limit?, from?)` returns a `Type.Query<T>` - a lazy read, not a `Promise`; annotate a filter object as `Type.Filter<T>`. Nothing is selected until it is awaited or iterated, and each time selects again, so hold one and read it when needed; don't call it for a side effect. Awaited, up to `limit` rows; `for await`, every match in batches of `limit` (one batch without a limit, or with `Infinity`). Returned from an `async` function it resolves to its rows - return it from a plain function to keep it. Batches continue from the last row's order values, so deleting or inserting while iterating doesn't shift them. To page across requests, pass the last row back as `from` - it survives JSON. A `null` in an order column, or a composite key as order, throws rather than page. Entities don't batch; read ids by `query`, then `where({ id: isIn(ids) })`.
 
 A `Type.Query` reads rows only: await it, iterate it, or narrow it with `q.query(more, limit?, from?)` (a new query, nothing selected; `limit` and `from` default to `q`'s). Narrowing never widens: on a property both set, `q`'s plain value wins and any other condition of `q` applies beside the new one. For entities, and for `one`, `count` and `insert` under a filter, hold a `Type.List` from `where` - see Observe.
 
@@ -188,11 +193,7 @@ user.get(({ name }) => console.log(name));   // runs once the row lands
 await user;                                  // the entity
 ```
 
-```ts
-const users = await User.where({ admin: true }, 20);   // entities, one select
-```
-
-`Type.where(filter, limit?)` - `query`'s filter and order, resolving entities as a `Type.List`; `limit` reads as `query`'s does - `0` nothing, `Infinity` or omitted every match. A loaded entity settles the fetched row and is returned itself; others join the identity map. Prefer it over `query` plus `get(id)` per row. `Type.load` is deprecated in its favour.
+For several entities by id or filter use `where` - not `query` plus `get(id)` per row.
 
 `Type.get(id)` is synchronous through the identity map. A placeholder's columns suspend (a read throws a promise; an effect or a React component waits). In a Model, `get(User, id)` or `this.get(User, id)` resolves the same way. `User.get()` with no id stays Model's context lookup.
 
