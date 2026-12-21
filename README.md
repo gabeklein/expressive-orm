@@ -334,14 +334,37 @@ import { asc, greaterThan, isLike, lessThan } from '@expressive/sql';
 
 const gabe = await User.insert({ name: "Gabe", email: "gabe@example.com", age: 35 });
 
+const users = await User.where({
+  name: [isLike("G%"), asc()],
+  age: [greaterThan(17), lessThan(65)]
+});
+
+await users[0].set({ admin: true });           // entities, each one live
+
+await User.where({ admin: true }, 20);         // the newest 20
+await User.where(true);                        // every user
+
 await User.one({ email: "gabe@example.com" }); // the entity; throws if not found
 await User.one({ name: "Nobody" }, false);     // undefined if not found
 await User.one();                              // the newest
 
-const users = await User.query({
-  name: [isLike("G%"), asc()],
-  age: [greaterThan(17), lessThan(65)]
-});
+await User.count({ admin: true });             // matching rows; no filter counts the table
+```
+
+`where(filter, limit?)` resolves entities in one select - each the [reference](#references) `get(id)` would give. An entity already in the identity map settles the fetched row and is returned as is; the rest join the map loaded. Omit `limit`, or pass `Infinity`, for every match; a `limit` of `0` loads nothing. The filter is required - `true` matches every row. Not awaited, it is a [list](#lists): nothing selected until it is used, and narrowed, counted or inserted into from there. `one(where?, expect?)` resolves one entity by the same filter and order; it takes a filter, never an id. The filter object's type is `Type.Filter`.
+
+`insert` returns the stored row, with its `id` and database defaults - a plain row, as [`query`](#rows) gives. `Type.new` gives the entity instead.
+
+Operators: `equal`, `notEqual`, `greaterThan`, `greaterThanOrEqual`, `lessThan`, `lessThanOrEqual`, `isLike`, `isIn`, `notIn`, `isNull`, `notNull`, and `asc` / `desc` for order. A plain value is `equal`, `null` is `isNull`; an array applies each. `isLike` matches stored text, also on a `json()` column. `sql.now` stands for the current time in a statics write or comparison; statics read it from the app's clock, so a settled instance holds the exact value written.
+
+Unless the filter orders with `asc()` / `desc()`, `where`, `one` and `query` take the newest first: by the class's `date.created()` column, then by `id` among rows created the same millisecond, else by an incrementing `id` descending. With a uuid or text `id`, newest holds to the millisecond - rows created within one come back by `id`, not insertion order. A class with neither reads unordered, and `one()` without a filter throws - `{}` or only `undefined` values count as no filter. A class declares at most one `date.created()`.
+
+A read with a `limit` - `one` included - also breaks ties by `id`. So the same call returns the same rows, and batches line up.
+
+### Rows
+
+```ts
+const rows = await User.query({ age: greaterThan(17) }, 20); // plain rows
 
 for await (const batch of User.query({ age: greaterThan(17) }, 100))
   console.log(batch.length);
@@ -351,13 +374,9 @@ const first = await page;                     // selected now
 await User.query({ admin: true }, 20, first[19]); // the 20 after that row
 ```
 
-`query` and `insert` return plain rows: decoded values by property, a relation as its id, frozen. `insert` returns the stored row, with its `id` and database defaults. `query` with a filter needs only the driver's `select`, so it runs on any connection, a forwarding one included. `one(where?, expect?)` resolves the live entity instead - the [reference](#references) `get(id)` would give - settling a loaded one with the fetched row; it takes a filter, never an id.
+`query` takes `where`'s filter and order and gives plain rows: decoded values by property, a relation as its id, frozen. Nothing joins the identity map - it is the read for a response, an export, or more rows than are worth holding as entities. With a filter it needs only the driver's `select`, so it runs on any connection, a forwarding one included.
 
-Unless the filter orders with `asc()` / `desc()`, `query`, `where` and `one` take the newest first: by the class's `date.created()` column, then by `id` among rows created the same millisecond, else by an incrementing `id` descending. With a uuid or text `id`, newest holds to the millisecond - rows created within one come back by `id`, not insertion order. A class with neither reads unordered, and `one()` without a filter throws - `{}` or only `undefined` values count as no filter. A class declares at most one `date.created()`.
-
-A read with a `limit` - `one` included - also breaks ties by `id`. So the same call returns the same rows, and batches line up.
-
-`query(where?, limit?, from?)` is a read held as a value - a `Type.Query`. Nothing is selected until it is awaited or iterated, and each time selects again, so one can be kept and read later. Awaited, it resolves up to `limit` rows. Iterated with `for await`, it yields every match a batch of `limit` at a time - each the rows after the last's, until a batch comes back short. The filter object's type is `Type.Filter`.
+`query(where?, limit?, from?)` is a read held as a value - a `Type.Query`. Nothing is selected until it is awaited or iterated, and each time selects again, so one can be kept and read later. Awaited, it resolves up to `limit` rows. Iterated with `for await`, it yields every match a batch of `limit` at a time - each the rows after the last's, until a batch comes back short.
 
 A query can be narrowed, without selecting:
 
@@ -371,6 +390,8 @@ const recent = drafts.query({ title: isLike("%orm%") }, 20); // narrower, still 
 
 Each batch continues from the last row's order values rather than an offset, so rows inserted or deleted ahead of the reader don't shift it - a loop may delete what it reads. That takes one select per order column at most: one for an incrementing `id`, up to two for a `date.created()` order. `from` as a row this read returned resumes after it - one sent through JSON works, so a client can hand back the last row it got. Resuming after a row with no value in an order column, or whose order is a composite key, throws. Without a `limit`, or with `Infinity`, every match is one batch. It is a thenable, not a `Promise`, so an `async` function returning one hands back its rows - return it from a plain function to keep it lazy and iterable. For live entities in batches, read ids with `query` and `where({ id: isIn(ids) })`.
 
+### Writes
+
 ```ts
 await User.insert(row, { conflict: "update" });                     // upsert on the primary key
 await User.insert(row, { conflict: "replace" });                    // every column from row; omitted ones reset
@@ -381,16 +402,13 @@ await User.insert(row, { conflict: "ignore" });                     // undefined
 
 A `conflict` updates the existing row with every column given, minus the target, `keep` and `date.created` columns, and returns it, settling into a loaded instance; `"replace"` sets every column but the primary key, an omitted one to its default or NULL; `"ignore"` leaves it and resolves `undefined`. Columns with an `update` value take it on conflict; a new row gets its `fallback`. `on` takes a key or an array of keys; the default is the primary key.
 
-Operators: `equal`, `notEqual`, `greaterThan`, `greaterThanOrEqual`, `lessThan`, `lessThanOrEqual`, `isLike`, `isIn`, `notIn`, `isNull`, `notNull`, and `asc` / `desc` for order. A plain value is `equal`, `null` is `isNull`; an array applies each. `isLike` matches stored text, also on a `json()` column. `sql.now` stands for the current time in a statics write or comparison; statics read it from the app's clock, so a settled instance holds the exact value written.
-
 ```ts
-await UserAsset.count({ kind: "loras", file });                   // matching rows
 await Asset.delete({ file });                                    // resolves the rows deleted
 await Session.delete({ expires: lessThan(sql.now) });
 await Image.update({ model: from }, { model: to });              // resolves the rows changed
 ```
 
-A query object in place of an id writes every matching row, settling into or destroying loaded instances; an empty one throws. `count()` with no query counts the table.
+A query object in place of an id writes every matching row, settling into or destroying loaded instances; an empty one throws.
 
 ```ts
 const ann = await User.new({ name: "Ann", email: "ann@example.com" });
@@ -416,13 +434,7 @@ await user; // the entity
 
 `Type.get(id)` is synchronous: the entity from the identity map, or a placeholder registered there at once, so concurrent gets share it. A placeholder's columns suspend until the row lands - a read throws a promise, which an effect or a React component waits for. Awaiting a reference resolves to the entity; `get(id)` and `Type.new` return `Type.Async<User>` - the entity, typed awaitable. A missing row rejects awaits and pending reads with `No User found with id 1` and leaves the identity map. `get(User, id)` in a Model, or `this.get(User, id)`, resolves through the same path, typed as the entity; `User.get()` with no id stays Model's context lookup.
 
-```ts
-const users = await User.where({ admin: true }, 20); // entities, in one select
-
-await users[0].set({ age: 36 });
-```
-
-`Type.where(filter, limit?)` is `query` returning entities, as a [list](#lists): the same filter and order, one select when it is awaited. An entity already in the identity map settles the fetched row and is returned as is; the rest join the map loaded. Omit `limit`, or pass `Infinity`, for every match; a `limit` of `0` loads nothing, as with `query`.
+[`where` and `one`](#read-and-write) resolve the same entities by filter.
 
 ## Relations
 
@@ -661,7 +673,7 @@ A connection keeps one identity map for the process: `get(id)` returns an entity
 
 `db.session(fn, client)` also runs every statement inside on `client`, the driver's own handle, a transaction included: statements on one client - from any connection on it - join or wait out its open transaction, while other clients run alongside, and the handle a connection was built on counts as one. A driver that takes no client, like `Memory`, ignores it and runs transactions one at a time. The connection never closes a session's client. Like transactions, sessions need `AsyncLocalStorage` from `process.getBuiltinModule`.
 
-- A nested session starts a fresh identity map and keeps the outer client unless given one. Its writes don't reach the outer map: an entity it deletes or changes stays as the outer session loaded it, until the outer one reads it again with `load` or `query`.
+- A nested session starts a fresh identity map and keeps the outer client unless given one. Its writes don't reach the outer map: an entity it deletes or changes stays as the outer session loaded it, until the outer one reads it again with `where` or `query`.
 - Work started inside that outlives `fn` - a promise not awaited, `ctx.waitUntil` - still runs in the session, on its map and client. End the client only once that work settles.
 - A transaction belongs to the client it opened on. A nested session with another client, inside it, runs on that client and outside the transaction.
 - Awaiting the connection inside a session on a client other than its own rejects rather than run `sync`, which belongs to the connection's own handle - await it outside any session, or sync the schema from a deploy step. Awaiting it unsynced inside a transaction on its handle rejects too, from any session - a rollback would undo the schema, and a sync already running waits for that transaction. A promise of the connection taken outside the transaction and awaited inside it can't be caught, and hangs: await the connection before opening a transaction on its handle.
@@ -747,7 +759,7 @@ await client.query(`UPDATE task SET title = 'Final' WHERE id = $1`, [task.id]);
 - A delete destroys the entity.
 - An insert changes nothing loaded.
 
-`Memory` reports every write, floor or `Query`. Postgres uses LISTEN/NOTIFY: `sync` installs a trigger per table (Postgres 14+) - see [`@expressive/postgres`](packages/postgres). Listening holds a client from the first load until `close()`; where that can't be - a serverless runtime, a transaction-mode pooler - pass `{ live: false }`. Loaded entities then change only through `entity.set`, `Type.update` and deletes by id on that connection - a `Query` write, or another client's, leaves them as they were; read them again with `load`, `query` or in a fresh [session](#sessions). `sync` still installs the triggers - replacing their function and each table's trigger every time it runs - and every write still sends its full row through `pg_notify`, harmless with nobody listening. SQLite has no live rows: neither `node:sqlite` nor `bun:sqlite` exposes an update hook.
+`Memory` reports every write, floor or `Query`. Postgres uses LISTEN/NOTIFY: `sync` installs a trigger per table (Postgres 14+) - see [`@expressive/postgres`](packages/postgres). Listening holds a client from the first load until `close()`; where that can't be - a serverless runtime, a transaction-mode pooler - pass `{ live: false }`. Loaded entities then change only through `entity.set`, `Type.update` and deletes by id on that connection - a `Query` write, or another client's, leaves them as they were; read them again with `where`, `query` or in a fresh [session](#sessions). `sync` still installs the triggers - replacing their function and each table's trigger every time it runs - and every write still sends its full row through `pg_notify`, harmless with nobody listening. SQLite has no live rows: neither `node:sqlite` nor `bun:sqlite` exposes an update hook.
 
 ## Datatypes
 
