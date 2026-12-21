@@ -80,6 +80,8 @@ describe("where", () => {
     expect(await notes.count()).toBe(3);
     expect((await notes.one({ kind: "todo" })).text).toBe("B");
     expect(await notes.one({ kind: "none" }, false)).toBeUndefined();
+    expect(await notes.one(false)).toBe(await notes.one());
+    expect(await notes.where({ kind: "none" }).one(false)).toBeUndefined();
     expect(() => notes.length).toThrow(Promise);
   })
 

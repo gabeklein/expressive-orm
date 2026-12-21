@@ -154,6 +154,8 @@ declare namespace Type {
 
     /** The live entity this list's filter matches, as `Class.one` - `undefined` when `expect` is false and none matches. */
     one(where: Filter<T> | undefined, expect: boolean): Promise<T | undefined>;
+    /** The first entity this list's filter matches, or `undefined` when none does. */
+    one(expect: false): Promise<T | undefined>;
     /** The live entity this list's filter matches, as `Class.one` - narrowed by `where`. The list stays unloaded. */
     one(where?: Filter<T>, expect?: true): Promise<T>;
 
@@ -830,6 +832,8 @@ abstract class Type extends Model {
 
   /** The live entity matching a filter - `undefined` when `expect` is false and none matches. */
   static async one<T extends Type>(this: Type.Class<T>, where: Type.Filter<T> | undefined, expect: boolean): Promise<T | undefined>;
+  /** The newest entity by the class's default order, or `undefined` when the table is empty. */
+  static async one<T extends Type>(this: Type.Class<T>, expect: false): Promise<T | undefined>;
   /**
    * The live entity matching a filter; rejects when none matches.
    *
@@ -840,7 +844,12 @@ abstract class Type extends Model {
    * const admin = await User.one({ role: "admin" });
    */
   static async one<T extends Type>(this: Type.Class<T>, where?: Type.Filter<T>, expect?: true): Promise<T>;
-  static async one<T extends Type>(this: Type.Class<T>, where?: Type.Filter<T>, expect?: boolean){
+  static async one<T extends Type>(this: Type.Class<T>, where?: Type.Filter<T> | false, expect?: boolean){
+    if (where === false) {
+      where = undefined;
+      expect = false;
+    }
+
     if (where !== undefined && !isQuery(where))
       throw new Error(`${this.name}.one() takes a filter - use get(id) for an id.`);
 
@@ -1201,7 +1210,8 @@ function held<T extends Type>(type: Type.Class<T>, where: Type.Filter<T>, limit?
         scope(type, narrow(where, more) as Type.Filter<T>, max, from ? { after: from } : {})
     },
     one: {
-      value: (more?: Type.Filter<T>, expect?: boolean) => type.one(narrow(where, more) as Type.Filter<T>, expect as true)
+      value: (more?: Type.Filter<T> | false, expect?: boolean) =>
+        type.one(narrow(where, more || undefined) as Type.Filter<T>, (more !== false && expect) as true)
     },
     count: {
       value: (more?: Type.Filter<T>) => type.count(narrow(where, more) as Type.Filter<T>)
