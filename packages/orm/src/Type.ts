@@ -1178,7 +1178,7 @@ function held<T extends Type>(type: Type.Class<T>, where: Type.Filter<T>, limit?
   const weak = new WeakRef<Type[]>(list);
   const stops = new Map<Type, () => unknown>();
   let ready = false;
-  let waited = false;
+  let fresh = false;
   let renewing = false;
   let pending: Promise<unknown> | undefined;
 
@@ -1221,7 +1221,10 @@ function held<T extends Type>(type: Type.Class<T>, where: Type.Filter<T>, limit?
     if (!pending) {
       pending = type.load(where, limit).then(items => {
         items.forEach(add);
-        ready = true;
+        ready = fresh = true;
+        setTimeout(() => {
+          fresh = false;
+        });
         return proxy;
       }, error => {
         pending = undefined;
@@ -1274,11 +1277,8 @@ function held<T extends Type>(type: Type.Class<T>, where: Type.Filter<T>, limit?
 
       Map.prototype.set.call(this, key, value);
 
-      if (idle && ready && !renewing)
-        if (waited)
-          waited = false;
-        else
-          renew();
+      if (idle && ready && !renewing && !fresh)
+        renew();
 
       return this;
     };
@@ -1290,10 +1290,8 @@ function held<T extends Type>(type: Type.Class<T>, where: Type.Filter<T>, limit?
       if (key == "then")
         return ready ? undefined : (done: any, failed: any) => load().then(done, failed);
 
-      if (!ready && (key == "length" || typeof key == "string" && /^\d+$/.test(key))) {
-        waited = true;
+      if (!ready && (key == "length" || typeof key == "string" && /^\d+$/.test(key)))
         throw load();
-      }
 
       const value = Reflect.get(target, key, receiver);
 

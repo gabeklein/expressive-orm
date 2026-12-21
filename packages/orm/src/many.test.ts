@@ -1,4 +1,5 @@
 import { Model } from '@expressive/mvc';
+import { listener } from '@expressive/mvc/observable';
 import { describe, expect, expectTypeOf, it, vi } from 'vitest';
 
 import { num, str } from './fields';
@@ -437,6 +438,30 @@ describe("renewal", () => {
     expect(select).toHaveBeenCalledTimes(1);
   });
 
+  it("will select again after a reader which stayed through the load", async () => {
+    const { ann, select, read } = await seeded();
+    const stop = listener(ann.notes, () => {});
+
+    read()();
+    await tick();
+    stop();
+    await tick();
+    read();
+    await tick();
+
+    expect(select).toHaveBeenCalledTimes(2);
+  });
+
+  it("will not select again for a reader arriving as it loads", async () => {
+    const { ann, select, read } = await seeded();
+
+    await ann.notes;
+    read();
+    await tick();
+
+    expect(select).toHaveBeenCalledTimes(1);
+  });
+
   it("will not select again while a reader stays", async () => {
     const { ann, select, seen, read } = await seeded();
 
@@ -454,6 +479,7 @@ describe("renewal", () => {
     const { ann, select } = await seeded();
 
     await ann.notes;
+    await tick();
 
     expect(ann.notes.length).toBe(2);
     expect(ann.notes[0].text).toBe("A");
@@ -464,6 +490,7 @@ describe("renewal", () => {
     const { ann, select, read } = await seeded();
 
     await ann.notes;
+    await tick();
     read()();
     read()();
     read();
@@ -476,6 +503,7 @@ describe("renewal", () => {
     const { ann, seen, read } = await seeded();
 
     await ann.notes;
+    await tick();
     read();
     await tick();
 
@@ -485,6 +513,8 @@ describe("renewal", () => {
   it("will drop a member no longer found", async () => {
     const { ann, select, seen, read } = await seeded();
     const [first, second] = await ann.notes;
+
+    await tick();
 
     select.mockResolvedValueOnce([{ id: second.id, author_id: ann.id, text: "B" }]);
     read();
@@ -502,6 +532,7 @@ describe("renewal", () => {
     const { ann, select, seen, read } = await seeded();
 
     await ann.notes;
+    await tick();
     select.mockRejectedValueOnce(new Error("offline"));
     read()();
     await tick();
@@ -516,6 +547,7 @@ describe("renewal", () => {
     const { Table, ann, read } = await seeded();
 
     await ann.notes;
+    await tick();
     await Table.connection.insert("note", { text: "C", author_id: ann.id });
     read();
 
