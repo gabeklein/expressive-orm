@@ -590,19 +590,35 @@ describe("renewal", () => {
     expect(seen).toEqual([["A", "B"], ["B"]]);
   });
 
-  it("will keep its members if the select fails", async () => {
+  it("will load again if the select fails", async () => {
     const { ann, select, seen, read } = await seeded();
 
     await ann.notes;
     aged();
     select.mockRejectedValueOnce(new Error("offline"));
-    read()();
-    await tick();
     read();
     await tick();
 
     expect(seen).toEqual([["A", "B"], ["A", "B"]]);
     expect(select).toHaveBeenCalledTimes(3);
+  });
+
+  it("will reject readers if the select keeps failing", async () => {
+    const { ann, select, read } = await seeded();
+    const [first] = await ann.notes;
+
+    aged();
+    select.mockRejectedValue(new Error("offline"));
+    read()();
+    await tick();
+
+    expect(() => ann.notes.length).toThrow(expect.any(Promise));
+    await expect(ann.notes).rejects.toThrow("offline");
+
+    select.mockReset();
+    await first.set({ text: "A2" });
+
+    expect((await ann.notes).map(x => x.text)).toEqual(["A2", "B"]);
   });
 
   it("will wait for a select in flight to insert", async () => {

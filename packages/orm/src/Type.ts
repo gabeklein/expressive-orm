@@ -1240,7 +1240,20 @@ function held<T extends Type>(type: Type.Class<T>, where: Type.Filter<T>, limit?
 
         signal("length");
       }
-    })().catch(() => {}).finally(() => {
+    })().catch(() => {
+      const size = list.length;
+
+      stops.forEach(stop => stop());
+      stops.clear();
+      list.length = 0;
+      ready = false;
+      pending = undefined;
+
+      for (let index = size; index--;)
+        signal(String(index));
+
+      signal("length");
+    }).finally(() => {
       renewing = false;
     });
   };
