@@ -83,6 +83,7 @@ describe("many", () => {
     expect(await alice.profiles.one()).toBe(Profile.get(2));
     expect((await alice.profiles.one({ bio: "Designer" })).bio).toBe("Designer");
     await expect(alice.profiles.one({ bio: "Dev" }, false)).resolves.toBeUndefined();
+    expect(await alice.profiles.one(false)).toBe(Profile.get(2));
     await expect(alice.profiles.one({ bio: "Dev" })).rejects.toThrow("No Profile found");
   });
 

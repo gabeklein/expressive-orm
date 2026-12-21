@@ -1022,6 +1022,12 @@ describe("one method", () => {
 
     expect(user).toBeUndefined();
   });
+
+  it("will take false alone as optional", async () => {
+    await ready;
+
+    expect(await User.one(false)).toBe(await User.one());
+  });
 });
 
 describe("query rows", () => {

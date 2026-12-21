@@ -347,11 +347,12 @@ await User.where(true);                        // every user
 await User.one({ email: "gabe@example.com" }); // the entity; throws if not found
 await User.one({ name: "Nobody" }, false);     // undefined if not found
 await User.one();                              // the newest
+await User.one(false);                         // the newest, or undefined in an empty table
 
 await User.count({ admin: true });             // matching rows; no filter counts the table
 ```
 
-`where(filter, limit?)` resolves entities in one select - each the [reference](#references) `get(id)` would give. An entity already in the identity map settles the fetched row and is returned as is; the rest join the map loaded. Omit `limit`, or pass `Infinity`, for every match; a `limit` of `0` loads nothing. The filter is required - `true` matches every row. Not awaited, it is a [list](#lists): nothing selected until it is used, and narrowed, counted or inserted into from there. `one(where?, expect?)` resolves one entity by the same filter and order; it takes a filter, never an id. The filter object's type is `Type.Filter`.
+`where(filter, limit?)` resolves entities in one select - each the [reference](#references) `get(id)` would give. An entity already in the identity map settles the fetched row and is returned as is; the rest join the map loaded. Omit `limit`, or pass `Infinity`, for every match; a `limit` of `0` loads nothing. The filter is required - `true` matches every row. Not awaited, it is a [list](#lists): nothing selected until it is used, and narrowed, counted or inserted into from there. `one(where?, expect?)` resolves one entity by the same filter and order; it takes a filter, never an id. `one(false)` is `one(undefined, false)` - the first, or `undefined` - for a list or relation that already holds its filter. The filter object's type is `Type.Filter`.
 
 `insert` returns the stored row, with its `id` and database defaults - a plain row, as [`query`](#rows) gives. `Type.new` gives the entity instead.
 
@@ -476,6 +477,7 @@ console.log(posts === author.posts);         // true
 await author.posts.where({ title: "Hello" }); // a narrower list
 await author.posts.query({ title: "Hello" }); // rows, equal to [post.columns]
 await author.posts.one({ title: "Hello" });  // post
+await author.posts.one(false);               // the first, or undefined when there are none
 console.log(post.author === author);         // true
 ```
 
