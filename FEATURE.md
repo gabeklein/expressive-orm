@@ -1,6 +1,6 @@
 # Lazy reads - `where` for entities, `query` for rows, relations as lists
 
-Status: the row side is on `main`, unreleased; the release PR (#135) is held as a draft until the entity side lands. The entity side below is planned and prototyped, not built. This file lives on `feat/scope` (#101), a plan-only branch that does not merge.
+Status: steps 1 to 8 are on `main`, unreleased; the release PR (#135) is held as a draft. What is left is the app migration, in the app's repo, and the release. This file lives on `feat/scope` (#101), a plan-only branch that does not merge - closed now that the library steps have landed.
 
 ## The shape
 
@@ -36,9 +36,9 @@ Each is its own PR into `main`.
 4. **`where`** (#136, merged). `Class.where(filter, limit?)` returns a `Type.List` - the lazy entity list.
 5. **Relations are lists** (#137, merged). `many()` returns that list, kept per entity.
 6. **Rows only** (#138, merged). `Type.Query` loses its unreleased `load`, `one`, `count`, `insert`, `more()` and outline; a contradicting `insert` rejects. `Class.load` is marked deprecated.
-7. **Declared filter and order** (#139, open). `many(Class, filter)`.
-8. **Docs.** README and skill lead with `where`; `query` is the row read.
-9. **App migration.**
+7. **Declared filter and order** (#139, merged). `many(Class, filter)`.
+8. **Docs** (#140, merged). README and skill lead with `where`; `query` is the row read.
+9. **App migration.** Not started - in the app's repo, after the release.
 
 ### `where` (step 4)
 
@@ -73,7 +73,7 @@ payments = many(CollectionPayment, { date: desc() });
 authored = many(Post, "author", { id: asc() });
 ```
 
-A `Type.Filter` after the class, or after the field name, narrows and orders the relation.
+A `Type.Filter` after the class, or after the field name, narrows and orders the relation - the list and every read through it, the deprecated `load` included. `insert` fills its plain values beside the foreign key and rejects a contradicting one. `Many`'s second parameter widens to any key, to carry the filled properties.
 
 ## Prototype
 
@@ -177,7 +177,7 @@ const claimant = await claim.claimants.one({ id: asc() });
 6. `count` and `one` are members of the list, and stay as statics. The row query has neither.
 7. The row value is `Type.Query<T>`; the filter object is `Type.Filter<T>`.
 8. No numeric offset on `query`. Resume is a row.
-9. The type is `Type.List<T, K>`; `Many` becomes its alias. `many(Class, filter)` is approved.
+9. The type is `Type.List<T, K>`; `Many` is an interface extending it. `many(Class, filter)` is approved.
 10. An inserted member goes where the list's order puts it when that order is one property, first otherwise.
 
 ## Public surface
@@ -189,7 +189,7 @@ const claimant = await claim.claimants.one({ id: asc() });
 | `query(more)` on a `Type.Query` | new member | #132 |
 | default newest-first order kept under a filter | breaking: order of filtered reads | #132 |
 | `Class.where(filter, limit?)` and `Type.List<T, K>` | new static, new type | #136 |
-| `many()` holds a `Type.List`; `Many` is its alias | breaking: a relation is an array, not an object of methods | step 5 |
+| `many()` holds a `Type.List`; `Many` extends it | breaking: a relation is an array, not an object of methods | #137 |
 | `Type.Query` is rows only - no `load`, `one`, `count`, `insert`, outline; `Type.Fills` unexported | unreleased surface revised | #138 |
 | a list's `insert` rejects a contradiction | unreleased behaviour revised | #138 |
 | `Class.load` deprecated | deprecation | #138 |
