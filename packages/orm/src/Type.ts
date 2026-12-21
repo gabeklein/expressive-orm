@@ -1548,11 +1548,13 @@ function buildConstraints(where: Type.Filter<any>) {
 
 export {
   adopt,
+  narrow,
   newest,
   select,
   Type,
   Type as default,
   Columns,
   Compat,
+  Fills,
   Insert,
 };
