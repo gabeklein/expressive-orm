@@ -251,6 +251,9 @@ let DETACHED: Connection | undefined;
 const HANDLED = new WeakSet<object>();
 const AWAITED = new WeakSet<Type>();
 const PENDING = new WeakSet<Type>();
+const FRESH = 1000;
+
+let written = 0;
 
 async function decode(type: typeof Type, row: Record<string, any>, partial?: boolean) {
   const values: Record<string, unknown> = {};
@@ -395,6 +398,8 @@ function shared(type: typeof Type) {
 }
 
 function drop(type: typeof Type, key: unknown) {
+  written++;
+
   for (const [, entity] of siblings(type, key))
     retire(entity, key);
 }
@@ -741,6 +746,7 @@ abstract class Type extends Model {
 
     register(this);
     await connection.update(ref, locate(this, id), row);
+    written++;
     await spread(this, slot(id), row);
   }
 
@@ -769,6 +775,8 @@ abstract class Type extends Model {
     register(this);
 
     const inserted = await connection.insert(ref, input, true, options && conflict(this, given, set, options));
+
+    written++;
 
     if (!inserted)
       return;
@@ -1178,7 +1186,8 @@ function held<T extends Type>(type: Type.Class<T>, where: Type.Filter<T>, limit?
   const weak = new WeakRef<Type[]>(list);
   const stops = new Map<Type, () => unknown>();
   let ready = false;
-  let fresh = false;
+  let loaded = 0;
+  let due = false;
   let renewing = false;
   let pending: Promise<unknown> | undefined;
 
@@ -1187,13 +1196,32 @@ function held<T extends Type>(type: Type.Class<T>, where: Type.Filter<T>, limit?
     stops.set(item, follow(weak, item));
   };
 
+  const signal = (key: string) => {
+    try {
+      event(list, key);
+    }
+    catch (error) {
+      console.error(error);
+    }
+  };
+
   const renew = () => {
     renewing = true;
-    pending = type.load(where, limit).then(items => {
+    pending = (async () => {
+      let items: T[];
+      let mark: number;
+
+      do {
+        mark = written;
+        items = await type.load(where, limit);
+      }
+      while (mark != written);
+
       const before = [...list];
+      const found = new Set(items);
 
       for (const item of before)
-        if (!items.includes(item)) {
+        if (!found.has(item)) {
           stops.get(item)!();
           stops.delete(item);
         }
@@ -1208,11 +1236,11 @@ function held<T extends Type>(type: Type.Class<T>, where: Type.Filter<T>, limit?
 
       if (before.length != items.length || items.some((item, index) => before[index] !== item)) {
         for (let index = Math.max(before.length, items.length); index--;)
-          event(list, String(index));
+          signal(String(index));
 
-        event(list, "length");
+        signal("length");
       }
-    }, () => {}).finally(() => {
+    })().catch(() => {}).finally(() => {
       renewing = false;
     });
   };
@@ -1221,10 +1249,8 @@ function held<T extends Type>(type: Type.Class<T>, where: Type.Filter<T>, limit?
     if (!pending) {
       pending = type.load(where, limit).then(items => {
         items.forEach(add);
-        ready = fresh = true;
-        setTimeout(() => {
-          fresh = false;
-        });
+        ready = true;
+        loaded = Date.now();
         return proxy;
       }, error => {
         pending = undefined;
@@ -1273,14 +1299,8 @@ function held<T extends Type>(type: Type.Class<T>, where: Type.Filter<T>, limit?
 
   if (renews)
     listeners.set = function(key, value){
-      const idle = !this.size;
-
-      Map.prototype.set.call(this, key, value);
-
-      if (idle && ready && !renewing && !fresh)
-        renew();
-
-      return this;
+      due ||= !this.size;
+      return Map.prototype.set.call(this, key, value);
     };
 
   FOLLOWED.register(list, stops);
@@ -1290,8 +1310,17 @@ function held<T extends Type>(type: Type.Class<T>, where: Type.Filter<T>, limit?
       if (key == "then")
         return ready ? undefined : (done: any, failed: any) => load().then(done, failed);
 
-      if (!ready && (key == "length" || typeof key == "string" && /^\d+$/.test(key)))
-        throw load();
+      if (key == "length" || typeof key == "string" && /^\d+$/.test(key)) {
+        if (!ready)
+          throw load();
+
+        if (due && listeners.size) {
+          due = false;
+
+          if (!renewing && Date.now() - loaded >= FRESH)
+            renew();
+        }
+      }
 
       const value = Reflect.get(target, key, receiver);
 
@@ -1408,6 +1437,7 @@ async function persist(entity: Type, patch: Type.Update<Type>) {
   const key = slot(entity.id);
 
   await type.connection.update(type.ref, locate(type, entity.id), row);
+  written++;
 
   const values = await decode(type, row, true);
 
