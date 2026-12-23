@@ -335,11 +335,24 @@ class Remote extends Connection {
         return values;
       };
 
+      const sent = request.op == "insert" ? own(request.data, true) : {};
       const prepared = request.op == "insert"
-        ? await invalid(() => type.prepare({ ...own(request.data, true), ...type.subset, ...fill }))
+        ? await invalid(() => type.prepare({ ...sent, ...type.subset, ...fill }))
         : undefined;
 
       const values = prepared ? await row(type.fields, prepared) : {};
+      const given = Object.keys(fill).filter(name => name in sent);
+
+      if (given.length) {
+        const theirs = await row(type.fields, await invalid(() => type.prepare({ ...fill, ...sent, ...type.subset })));
+
+        for (const name of given) {
+          const target = type.fields.get(name)!;
+
+          if (plain(target, theirs[name]) !== plain(target, values[name]))
+            throw outside();
+        }
+      }
 
       for (const [name, op, value] of prepared ? scope : []) {
         const target = type.fields.get(name)!;

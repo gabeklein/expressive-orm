@@ -825,13 +825,25 @@ describe("rules", () => {
     await db.insert("note", { owner: 2, text: "theirs" });
     Note.on({ write: () => mine });
 
-    await serve({ v: 1, op: "insert", type: "Note", data: { owner: 2, text: "mine" } });
+    await serve({ v: 1, op: "insert", type: "Note", data: { text: "mine" } });
     await serve({ v: 1, op: "update", type: "Note", id: 1, data: { text: "x" } });
     await serve({ v: 1, op: "update", type: "Note", id: 2, data: { text: "y" } });
     await serve({ v: 1, op: "remove", type: "Note", id: 1 });
 
     await expect(all()).resolves.toEqual([{ id: 1, owner: 2, text: "theirs" }, { id: 2, owner: 1, text: "y" }]);
     await expect(serve({ v: 1, op: "update", type: "Note", id: 2, data: { owner: 2 } })).rejects.toMatchObject({ code: "denied", message: "Note.owner is fixed by its rule." });
+  })
+
+  it("will refuse an insert whose value differs from its rule", async () => {
+    const { serve, all, Note } = notes();
+    const insert = (owner: unknown) => serve({ v: 1, op: "insert", type: "Note", data: { owner, text: "x" } });
+
+    Note.on({ write: () => mine });
+
+    await insert(1);
+    await expect(insert(2)).rejects.toMatchObject({ code: "denied", message: "Note can't take a row outside its rule." });
+    await expect(insert("two")).rejects.toMatchObject({ code: "invalid" });
+    await expect(all()).resolves.toEqual([{ id: 1, owner: 1, text: "x" }]);
   })
 
   it("will check the row an insert would write against the rest of a filter", async () => {
