@@ -214,7 +214,7 @@ declare namespace Type {
      * Covers `new`, `insert` and an upsert, which may leave or update an existing row. Values the database fills, such as an incrementing id, are absent.
      * A function it returns runs after the insert - see `delete`.
      */
-    insert?: (row: Columns<T>) => void | (() => unknown) | Promise<void | (() => unknown)>;
+    insert?: (row: Omit<Columns<T>, "id"> & Partial<Pick<T, "id">>) => unknown;
 
     /**
      * Runs before a row is updated by id, receiving it as it is and as it will be - a throw cancels the update.
@@ -222,7 +222,7 @@ declare namespace Type {
      * Covers instance `set` and static `update(id)`; an update by filter skips it. A missing row skips it.
      * A function it returns runs after the update - see `delete`.
      */
-    update?: (row: Columns<T>, next: Columns<T>) => void | (() => unknown) | Promise<void | (() => unknown)>;
+    update?: (row: Columns<T>, next: Columns<T>) => unknown;
 
     /**
      * Runs before a row is deleted by id, receiving it as `query` resolves it - a throw cancels the delete.
@@ -232,8 +232,9 @@ declare namespace Type {
      * A throw or rejection propagates to the caller and the row stays. Through `Remote.handle` the client gets `Request failed.`, the throw as its `cause`.
      * A function it returns runs after the delete, awaited before the delete resolves - inside a transaction, after commit and never after a rollback.
      * A throw or rejection from that function is logged with `console.error`, never rejecting the delete.
+     * A promise is awaited; any other return value is ignored.
      */
-    delete?: (row: Columns<T>) => void | (() => unknown) | Promise<void | (() => unknown)>;
+    delete?: (row: Columns<T>) => unknown;
   }
 
   export {

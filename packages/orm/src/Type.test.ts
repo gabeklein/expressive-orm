@@ -4149,6 +4149,20 @@ describe("on", () => {
     // @ts-expect-error
     Note.on({ insert: (row: { txt: string }) => {} })();
 
+    Note.on({
+      insert: row => {
+        // @ts-expect-error
+        const id: string | number = row.id;
+
+        return id;
+      },
+      delete: row => {
+        const id: string | number = row.id;
+
+        return id;
+      }
+    })();
+
     Memory.new({ Note });
     await Note.new({ text: "a" });
 
