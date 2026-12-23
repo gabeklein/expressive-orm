@@ -270,22 +270,6 @@ class Remote extends Connection {
 
       const within = [...subset, ...scope];
       const outside = () => new RemoteError("denied", `${type.name} can't take a row outside its rule.`);
-      const fill: Remote.Values = {};
-
-      if (request.op == "insert")
-        for (const [name, op, value] of scope) {
-          const target = type.fields.get(name)!;
-
-          if (op != "=")
-            continue;
-
-          const held = { ...type.subset, ...fill };
-
-          if (name in held && plain(target, held[name]) !== plain(target, value))
-            throw outside();
-
-          fill[name] = value;
-        }
 
       const merges = request.op == "insert" && request.conflict?.update || [];
       const takeover = merges.length ? allowed(type, "update") : [];
@@ -331,29 +315,16 @@ class Remote extends Connection {
         return values;
       };
 
-      const sent = request.op == "insert" ? own(request.data, true) : {};
       const prepared = request.op == "insert"
-        ? await invalid(() => type.prepare({ ...sent, ...type.subset, ...fill }))
+        ? await invalid(() => type.prepare({ ...own(request.data, true), ...type.subset }))
         : undefined;
 
       const values = prepared ? await row(type.fields, prepared) : {};
-      const given = Object.keys(fill).filter(name => name in sent);
-
-      if (given.length) {
-        const theirs = await row(type.fields, await invalid(() => type.prepare({ ...fill, ...type.subset, ...sent })));
-
-        for (const name of given) {
-          const target = type.fields.get(name)!;
-
-          if (plain(target, theirs[name]) !== plain(target, values[name]))
-            throw outside();
-        }
-      }
 
       for (const [name, op, value] of prepared ? scope : []) {
         const target = type.fields.get(name)!;
 
-        if (op != "=" && !(op in NULL ? NULL[op](values[name]) : match(op, plain(target, values[name]), plain(target, value))))
+        if (!(op in NULL ? NULL[op](values[name]) : match(op, plain(target, values[name]), plain(target, value))))
           throw outside();
       }
 

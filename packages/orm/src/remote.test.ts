@@ -825,7 +825,7 @@ describe("rules", () => {
     await db.insert("note", { owner: 2, text: "theirs" });
     Note.on({ write: () => mine });
 
-    await serve({ v: 1, op: "insert", type: "Note", data: { text: "mine" } });
+    await serve({ v: 1, op: "insert", type: "Note", data: { owner: 1, text: "mine" } });
     await serve({ v: 1, op: "update", type: "Note", id: 1, data: { text: "x" } });
     await serve({ v: 1, op: "update", type: "Note", id: 2, data: { text: "y" } });
     await serve({ v: 1, op: "remove", type: "Note", id: 1 });
@@ -834,19 +834,19 @@ describe("rules", () => {
     await expect(serve({ v: 1, op: "update", type: "Note", id: 2, data: { owner: 2 } })).rejects.toMatchObject({ code: "denied", message: "Note.owner is fixed by its rule." });
   })
 
-  it("will refuse an insert whose value differs from its rule", async () => {
+  it("will not fill an insert from its rule", async () => {
     const { serve, all, Note } = notes();
-    const insert = (owner: unknown) => serve({ v: 1, op: "insert", type: "Note", data: { owner, text: "x" } });
+    const insert = (data: {}) => serve({ v: 1, op: "insert", type: "Note", data });
 
     Note.on({ write: () => mine });
 
-    await insert(1);
-    await expect(insert(2)).rejects.toMatchObject({ code: "denied", message: "Note can't take a row outside its rule." });
-    await expect(insert("two")).rejects.toMatchObject({ code: "invalid" });
+    await insert({ owner: 1, text: "x" });
+    await expect(insert({ owner: 2, text: "x" })).rejects.toMatchObject({ code: "denied", message: "Note can't take a row outside its rule." });
+    await expect(insert({ text: "x" })).rejects.toMatchObject({ code: "invalid", message: "Missing required field: owner" });
     await expect(all()).resolves.toEqual([{ id: 1, owner: 1, text: "x" }]);
   })
 
-  it("will check the row an insert would write against the rest of a filter", async () => {
+  it("will check the row an insert would write against a filter", async () => {
     class Note extends Type {
       level = num({ fallback: 1 });
       at = date();
@@ -894,7 +894,7 @@ describe("rules", () => {
     }
 
     const serve = Remote.handle(Memory.new({ Note }));
-    const insert = () => serve({ v: 1, op: "insert", type: "Note", data: {} });
+    const insert = () => serve({ v: 1, op: "insert", type: "Note", data: { owner: 1 } });
     const stop = Note.on({ write: () => ({ kind: "b", owner: 1 }) });
 
     await expect(insert()).rejects.toThrow("Note can't take a row outside its rule.");
@@ -940,29 +940,12 @@ describe("rules", () => {
     await expect(db.select("post", [])).resolves.toHaveLength(1);
   })
 
-  it("will refuse an insert differing from a rule on a subset's property", async () => {
-    class Note extends Type {
-      static subset = { kind: "memo" };
-
-      kind = str();
-      text = str();
-    }
-
-    const db = Memory.new({ Note });
-    const serve = Remote.handle(db);
-
-    Note.on({ write: () => ({ kind: "memo" }) });
-
-    await expect(serve({ v: 1, op: "insert", type: "Note", data: { kind: "other", text: "x" } })).rejects.toMatchObject({ code: "denied" });
-    await expect(db.select("note", [])).resolves.toEqual([]);
-  })
-
   it("will return an inserted row its caller can't read", async () => {
     const { serve, Note } = notes();
 
     Note.on({ read: () => false, write: () => mine });
 
-    await expect(serve({ v: 1, op: "insert", type: "Note", data: { text: "x" }, returns: true })).resolves.toEqual({ id: 1, owner: 1, text: "x" });
+    await expect(serve({ v: 1, op: "insert", type: "Note", data: { owner: 1, text: "x" }, returns: true })).resolves.toEqual({ id: 1, owner: 1, text: "x" });
   })
 
   it("will ignore an order in a rule", async () => {
@@ -972,7 +955,7 @@ describe("rules", () => {
     Note.on({ read: () => ({ owner: 1, text: asc() }), write: () => ({ owner: 1, text: asc() }) });
 
     await expect(serve({ v: 1, op: "select", type: "Note", where: [] })).resolves.toHaveLength(1);
-    await serve({ v: 1, op: "insert", type: "Note", data: { text: "b" } });
+    await serve({ v: 1, op: "insert", type: "Note", data: { owner: 1, text: "b" } });
     await expect(db.select("note", [])).resolves.toHaveLength(2);
   })
 
@@ -982,11 +965,11 @@ describe("rules", () => {
     await db.insert("note", { owner: 2, text: "theirs" });
     Note.on({ write: () => mine });
 
-    await expect(serve({ v: 1, op: "insert", type: "Note", data: { id: 1, text: "x" }, conflict: { on: ["id"], update: ["text"] } })).rejects.toThrow("Note can't take a row outside its rule.");
+    await expect(serve({ v: 1, op: "insert", type: "Note", data: { id: 1, owner: 1, text: "x" }, conflict: { on: ["id"], update: ["text"] } })).rejects.toThrow("Note can't take a row outside its rule.");
     await expect(all()).resolves.toEqual([{ id: 1, owner: 2, text: "theirs" }]);
   })
 
-  it("will find an upsert's row by the values a rule fills", async () => {
+  it("will hold the row an upsert reaches to the rule", async () => {
     class Page extends Type {
       id = key(() => [this.owner, this.slug]);
       owner = num();
@@ -1001,7 +984,7 @@ describe("rules", () => {
     await db.insert("page", { owner: 1, slug: "a", title: "kept", locked: true });
     Page.on({ write: () => ({ owner: 1, locked: notEqual(true) }) });
 
-    await expect(serve({ v: 1, op: "insert", type: "Page", data: { slug: "a", title: "x", locked: false }, conflict: { on: ["owner", "slug"], update: ["title"] } })).rejects.toThrow("Page can't take a row outside its rule.");
+    await expect(serve({ v: 1, op: "insert", type: "Page", data: { owner: 1, slug: "a", title: "x", locked: false }, conflict: { on: ["owner", "slug"], update: ["title"] } })).rejects.toThrow("Page can't take a row outside its rule.");
     await expect(db.select("page", [])).resolves.toMatchObject([{ title: "kept" }]);
   })
 
@@ -1037,7 +1020,7 @@ describe("rules", () => {
 
     const db = Memory.new({ Page });
     const serve = Remote.handle(db);
-    const upsert = (data: {}, on: string) => serve({ v: 1, op: "insert", type: "Page", data, conflict: { on: [on], update: ["text"] } });
+    const upsert = (data: {}, on: string) => serve({ v: 1, op: "insert", type: "Page", data: { owner: 1, ...data }, conflict: { on: [on], update: ["text"] } });
 
     await db.insert("page", { owner: 2, slug: "home", text: "theirs" });
     Page.on({ write: () => ({ owner: 1 }) });
@@ -1071,7 +1054,7 @@ describe("rules", () => {
     const db = Memory.new({ User, Post });
     const serve = Remote.handle(db);
     const [ann, bob] = await Promise.all([User.new({ name: "Ann" }), User.new({ name: "Bob" })]);
-    const insert = (editor?: unknown) => serve({ v: 1, op: "insert", type: "Post", data: { editor } });
+    const insert = (editor?: unknown) => serve({ v: 1, op: "insert", type: "Post", data: { author: ann.id, editor } });
     const hooked = vi.fn();
 
     Post.on({ write: () => ({ day: new Date("2020-01-01"), author: ann }), insert: hooked });
