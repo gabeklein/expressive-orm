@@ -320,8 +320,9 @@ A refusal is a `Remote.Error` with a `code`:
 |---|---|---|
 | `version` | the request's `v` isn't one this server speaks, or is missing - the client is out of date | 426 |
 | `malformed` | the request isn't of the documented shape | 400 |
-| `unknown` | a class not served or not readable, or a property not shared | 400 |
-| `invalid` | a value its field refuses, or a write the class or its rules forbid - the message says which | 400 |
+| `unknown` | a class not served, or a property not shared | 400 |
+| `invalid` | a value its field refuses, or a write the class forbids - the message says which | 400 |
+| `denied` | a read or write the class's [rules](#rules-and-hooks) refuse this caller | 403 |
 | `failed` | anything after validation - a constraint, a hook, the database - as `Request failed.`, with the original as `cause`, so table and column names never reach the client. Log `cause` yourself | 500 |
 
 Errors thrown by `check` or by a rule function pass through untouched, so your own status codes reach the client. Every request carries `v: 1`, the format's version; a server refuses any other, so a client bundle and server that disagree fail loudly rather than misread each other. Whether `code` reaches the browser depends on your transport.

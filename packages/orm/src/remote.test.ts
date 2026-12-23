@@ -771,7 +771,7 @@ describe("rules", () => {
     const stop = Note.on({ read: () => true });
 
     await expect(serve({ v: 1, op: "select", type: "Note", where: [] })).resolves.toEqual([]);
-    await expect(serve({ v: 1, op: "insert", type: "Note", data: { owner: 1, text: "a" } })).rejects.toMatchObject({ code: "invalid", message: "Note can't take an insert." });
+    await expect(serve({ v: 1, op: "insert", type: "Note", data: { owner: 1, text: "a" } })).rejects.toMatchObject({ code: "denied", message: "Note can't take an insert." });
     await expect(serve({ v: 1, op: "update", type: "Note", id: 1, data: { text: "b" } })).rejects.toThrow("Note can't take an update.");
     await expect(serve({ v: 1, op: "remove", type: "Note", id: 1 })).rejects.toThrow("Note can't take a delete.");
 
@@ -779,7 +779,7 @@ describe("rules", () => {
     expect(stop()).toBe(false);
     Note.on({ write: () => true });
 
-    await expect(serve({ v: 1, op: "select", type: "Note", where: [] })).rejects.toMatchObject({ code: "unknown", message: "Note can't be read." });
+    await expect(serve({ v: 1, op: "select", type: "Note", where: [] })).rejects.toMatchObject({ code: "denied", message: "Note can't be read." });
   })
 
   it("will need every rule to pass", async () => {
@@ -831,7 +831,7 @@ describe("rules", () => {
     await serve({ v: 1, op: "remove", type: "Note", id: 1 });
 
     await expect(all()).resolves.toEqual([{ id: 1, owner: 2, text: "theirs" }, { id: 2, owner: 1, text: "y" }]);
-    await expect(serve({ v: 1, op: "update", type: "Note", id: 2, data: { owner: 2 } })).rejects.toMatchObject({ code: "invalid", message: "Note.owner is fixed by its rule." });
+    await expect(serve({ v: 1, op: "update", type: "Note", id: 2, data: { owner: 2 } })).rejects.toMatchObject({ code: "denied", message: "Note.owner is fixed by its rule." });
   })
 
   it("will check the row an insert would write against the rest of a filter", async () => {
@@ -848,7 +848,7 @@ describe("rules", () => {
 
     await insert({ at: "2025-01-01T00:00:00.000Z" });
 
-    await expect(insert({ at: "2025-01-01T00:00:00.000Z", level: 5 })).rejects.toMatchObject({ code: "invalid", message: "Note can't take a row outside its rule." });
+    await expect(insert({ at: "2025-01-01T00:00:00.000Z", level: 5 })).rejects.toMatchObject({ code: "denied", message: "Note can't take a row outside its rule." });
     await expect(insert({ at: new Date("2019-01-01") })).rejects.toThrow("Note can't take a row outside its rule.");
     await expect(db.select("note", [])).resolves.toMatchObject([{ id: 1, level: 1 }]);
   })
@@ -960,7 +960,7 @@ describe("rules", () => {
     Note.on({ write: op => op == "insert" || mine });
 
     await expect(upsert(2)).rejects.toThrow("Note can't take a row outside its rule.");
-    await expect(upsert(1, ["text", "owner"])).rejects.toMatchObject({ code: "invalid", message: "Note.owner is fixed by its rule." });
+    await expect(upsert(1, ["text", "owner"])).rejects.toMatchObject({ code: "denied", message: "Note.owner is fixed by its rule." });
     await upsert(1);
 
     await expect(all()).resolves.toEqual([{ id: 1, owner: 1, text: "new" }, { id: 2, owner: 2, text: "theirs" }]);

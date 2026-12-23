@@ -36,11 +36,12 @@ declare namespace Remote {
    *
    * - `version` - a request format this side doesn't speak.
    * - `malformed` - a request not of the documented shape.
-   * - `unknown` - a class not served or not readable, or a property not shared.
-   * - `invalid` - a value its field refuses, or a write the class or its rules forbid.
+   * - `unknown` - a class not served, or a property not shared.
+   * - `invalid` - a value its field refuses, or a write the class forbids.
+   * - `denied` - a read or write its rules refuse this caller.
    * - `failed` - a failure past validation - a constraint, a hook, the database. The original is its `cause`.
    */
-  type Code = "version" | "malformed" | "unknown" | "invalid" | "failed";
+  type Code = "version" | "malformed" | "unknown" | "invalid" | "denied" | "failed";
 
   /** A refusal from `Remote.handle`, with its `code`. */
   type Error = RemoteError;
@@ -264,11 +265,11 @@ class Remote extends Connection {
 
         for (const [name] of scope)
           if (name in request.data)
-            throw new RemoteError("invalid", `${type.name}.${name} is fixed by its rule.`);
+            throw new RemoteError("denied", `${type.name}.${name} is fixed by its rule.`);
       }
 
       const within = [...subset, ...scope];
-      const outside = () => new RemoteError("invalid", `${type.name} can't take a row outside its rule.`);
+      const outside = () => new RemoteError("denied", `${type.name} can't take a row outside its rule.`);
       const fill: Remote.Values = {};
 
       if (request.op == "insert")
@@ -296,7 +297,7 @@ class Remote extends Connection {
 
       for (const [name] of takeover)
         if (merges.includes(name))
-          throw new RemoteError("invalid", `${type.name}.${name} is fixed by its rule.`);
+          throw new RemoteError("denied", `${type.name}.${name} is fixed by its rule.`);
 
       await check?.(request, context as C);
 
@@ -371,7 +372,7 @@ class Remote extends Connection {
             const found = async (inside: Type.Constraint[]) => (await select(type, [...existing, ...inside])).length;
 
             if (keyed && within.length + takeover.length && await found([]) != await found([...within, ...takeover]))
-              throw new RemoteError("invalid", `${type.name} can't take a row outside its ${scope.length + takeover.length ? "rule" : "subset"}.`);
+              throw new RemoteError(scope.length + takeover.length ? "denied" : "invalid", `${type.name} can't take a row outside its ${scope.length + takeover.length ? "rule" : "subset"}.`);
 
             const inserted = await type.connection.insert(type.ref, prepared!, request.returns, keyed ? await upsert(type, conflict!) : undefined);
 
@@ -480,8 +481,8 @@ function allowed(type: Entity, op: Remote.Request["op"], quiet?: boolean){
     throw new RemoteError("unknown", `Type ${NAMED.get(type)} is not served by this connection.`);
 
   const refuse = () => op == "select"
-    ? new RemoteError("unknown", `${type.name} can't be read.`)
-    : new RemoteError("invalid", `${type.name} can't take ${op == "remove" ? "a" : "an"} ${WRITES[op]}.`);
+    ? new RemoteError("denied", `${type.name} can't be read.`)
+    : new RemoteError("denied", `${type.name} can't take ${op == "remove" ? "a" : "an"} ${WRITES[op]}.`);
 
   const open = (rule: object) => Object.values(rule).flat().some(value => (
     value === undefined || value instanceof Where && value.skip
