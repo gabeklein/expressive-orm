@@ -258,15 +258,10 @@ class Remote extends Connection {
 
       const subset = Object.entries(type.subset || {}).map(([key, value]) => [key, "=", value] as Type.Constraint);
 
-      if (request.op == "update") {
+      if (request.op == "update")
         for (const [name] of subset)
           if (name in request.data)
             throw new RemoteError("invalid", `${type.name}.${name} is fixed by its subset.`);
-
-        for (const [name] of scope)
-          if (name in request.data)
-            throw new RemoteError("denied", `${type.name}.${name} is fixed by its rule.`);
-      }
 
       const within = [...subset, ...scope];
       const outside = () => new RemoteError("denied", `${type.name} can't take a row outside its rule.`);
@@ -315,7 +310,19 @@ class Remote extends Connection {
         ? await invalid(() => type.prepare({ ...own(request.data, true), ...type.subset }))
         : undefined;
 
-      const values = prepared ? await row(type.fields, prepared) : {};
+      const patch: Remote.Values = {};
+
+      if (request.op == "update")
+        for (const [name, value] of Object.entries(own(request.data))) {
+          const target = type.fields.get(name)!;
+
+          if (target.fixed)
+            throw new RemoteError("invalid", `${name} is fixed and can't be updated.`);
+
+          patch[target.column] = await invalid(() => target.set(value));
+        }
+
+      const values = request.op == "select" || request.op == "remove" ? {} : await row(type.fields, prepared || patch);
 
       const fits = ([name, op, value]: Type.Constraint) => {
         const target = type.fields.get(name)!;
@@ -326,19 +333,11 @@ class Remote extends Connection {
       if (prepared && !scope.every(fits))
         throw outside();
 
-      for (const constraint of takeover)
-        if (merges.includes(constraint[0]) && !fits(constraint))
+      const written = request.op == "update" ? Object.keys(own(request.data)) : merges;
+
+      for (const constraint of request.op == "update" ? scope : takeover)
+        if (written.includes(constraint[0]) && !fits(constraint))
           throw new RemoteError("denied", `${type.name}.${constraint[0]} is fixed by its rule.`);
-
-      if (request.op == "update")
-        for (const [name, value] of Object.entries(own(request.data))) {
-          const target = type.fields.get(name)!;
-
-          if (target.fixed)
-            throw new RemoteError("invalid", `${name} is fixed and can't be updated.`);
-
-          await invalid(() => target.set(value));
-        }
 
       try {
         switch (request.op) {

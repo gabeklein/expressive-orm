@@ -827,7 +827,7 @@ describe("rules", () => {
 
     await serve({ v: 1, op: "insert", type: "Note", data: { owner: 1, text: "mine" } });
     await serve({ v: 1, op: "update", type: "Note", id: 1, data: { text: "x" } });
-    await serve({ v: 1, op: "update", type: "Note", id: 2, data: { text: "y" } });
+    await serve({ v: 1, op: "update", type: "Note", id: 2, data: { owner: 1, text: "y" } });
     await serve({ v: 1, op: "remove", type: "Note", id: 1 });
 
     await expect(all()).resolves.toEqual([{ id: 1, owner: 2, text: "theirs" }, { id: 2, owner: 1, text: "y" }]);
