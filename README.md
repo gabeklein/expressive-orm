@@ -762,7 +762,7 @@ Upload.on({
 |---|---|
 | `true` | every row |
 | a filter, as `query` takes | the rows matching it |
-| `false`, nothing | refused |
+| `false`, nothing, an empty filter | refused |
 
 Anything else - a promise, an array, an entity - fails the request. So does a filter matching a relation by an object without an id - give an entity or an id.
 

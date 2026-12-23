@@ -487,6 +487,8 @@ function allowed(type: Entity, op: Remote.Request["op"], quiet?: boolean){
     if (promised || kind && kind !== Object.prototype)
       throw new RemoteError("failed", "Request failed.", new Error(`A rule for ${type.name} returned ${promised ? "a promise" : show(rule)} - return true, false or a filter.`));
 
+    const before = scope.length;
+
     for (const constraint of buildConstraints(rule as Type.Filter<any>)) {
       const field = type.fields.get(constraint[0]);
 
@@ -498,6 +500,13 @@ function allowed(type: Entity, op: Remote.Request["op"], quiet?: boolean){
 
       if (!/^(asc|desc)$/.test(constraint[1]))
         scope.push(constraint);
+    }
+
+    if (scope.length == before) {
+      if (quiet)
+        return;
+
+      throw refuse();
     }
   }
 

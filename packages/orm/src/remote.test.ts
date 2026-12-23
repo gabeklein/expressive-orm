@@ -948,6 +948,19 @@ describe("rules", () => {
     await expect(serve({ v: 1, op: "insert", type: "Note", data: { owner: 1, text: "x" }, returns: true })).resolves.toEqual({ id: 1, owner: 1, text: "x" });
   })
 
+  it("will refuse a rule's empty filter", async () => {
+    const { db, serve, Note } = notes();
+    const empty = () => ({ ...undefined, text: asc() });
+
+    await db.insert("note", { id: 1, owner: 1, text: "a" });
+    Note.on({ read: () => ({}), write: op => op == "update" ? empty() : true });
+
+    await expect(serve({ v: 1, op: "select", type: "Note", where: [] })).rejects.toMatchObject({ code: "denied", message: "Note can't be read." });
+    await expect(serve({ v: 1, op: "update", type: "Note", id: 1, data: { text: "b" } })).rejects.toMatchObject({ code: "denied" });
+    await expect(serve({ v: 1, op: "insert", type: "Note", data: { id: 2, owner: 1, text: "c" }, conflict: { on: ["id"] }, returns: true })).resolves.toBeUndefined();
+    await expect(db.select("note", [])).resolves.toHaveLength(2);
+  })
+
   it("will ignore an order in a rule", async () => {
     const { db, serve, Note } = notes();
 
