@@ -275,10 +275,6 @@ class Remote extends Connection {
       if (request.op == "insert")
         for (const [name, op, value] of scope) {
           const target = type.fields.get(name)!;
-          const loose = (item: unknown) => !!item && typeof item == "object" && (item as { id?: unknown }).id == null;
-
-          if ("entity" in target && [value].flat().some(loose))
-            throw new RemoteError("failed", "Request failed.", new Error(`A rule for ${type.name} can't check ${name} on an insert - give an entity or an id.`));
 
           if (op != "=")
             continue;
@@ -344,7 +340,7 @@ class Remote extends Connection {
       const given = Object.keys(fill).filter(name => name in sent);
 
       if (given.length) {
-        const theirs = await row(type.fields, await invalid(() => type.prepare({ ...fill, ...sent, ...type.subset })));
+        const theirs = await row(type.fields, await invalid(() => type.prepare({ ...fill, ...type.subset, ...sent })));
 
         for (const name of given) {
           const target = type.fields.get(name)!;
@@ -392,7 +388,7 @@ class Remote extends Connection {
             if (!request.returns || !inserted || !readable)
               return;
 
-            if (readable.length && !(await select(type, [["id", "=", identify(primary, inserted)], ...subset, ...readable], 1)).length)
+            if (readable.length && !(await select(type, [["id", "=", identify(primary, inserted)], ...readable], 1)).length)
               return;
 
             return out(inserted);
@@ -470,6 +466,8 @@ function served(connection: Connection.Ready, key: string){
   )) as Entity | undefined;
 }
 
+const loose = (item: unknown) => !!item && typeof item == "object" && (item as { id?: unknown }).id == null;
+
 const WRITES = { insert: "insert", update: "update", remove: "delete" } as const;
 
 function allowed(type: Entity, op: Remote.Request["op"]): Type.Constraint[];
@@ -523,6 +521,9 @@ function allowed(type: Entity, op: Remote.Request["op"], quiet?: boolean){
 
       if (!field || field.absent)
         throw new RemoteError("failed", "Request failed.", new Error(`A rule for ${type.name} names ${constraint[0]}, which it does not have.`));
+
+      if ("entity" in field && [constraint[2]].flat().some(loose))
+        throw new RemoteError("failed", "Request failed.", new Error(`A rule for ${type.name} can't match ${constraint[0]} by an object without an id - give an entity or an id.`));
 
       if (!/^(asc|desc)$/.test(constraint[1]))
         scope.push(constraint);

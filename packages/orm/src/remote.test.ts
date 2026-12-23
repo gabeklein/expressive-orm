@@ -906,7 +906,7 @@ describe("rules", () => {
     await expect(insert()).rejects.toThrow("Note can't take a row outside its rule.");
   })
 
-  it("will not fill a relation from an object without an id", async () => {
+  it("will not match a relation by an object without an id", async () => {
     class User extends Type {
       email = str();
     }
@@ -918,13 +918,62 @@ describe("rules", () => {
     const db = Memory.new({ User, Post });
     const serve = Remote.handle(db);
 
-    Post.on({ write: () => ({ author: { email: "me" } }) });
+    await db.insert("user", { email: "them" });
+    await db.insert("post", { author: 1 });
 
-    const error = await serve({ v: 1, op: "insert", type: "Post", data: {} }).catch(e => e) as Error & { cause: Error };
+    const loose = () => ({ author: {} });
 
-    expect(error).toMatchObject({ code: "failed" });
-    expect(error.cause.message).toBe("A rule for Post can't check author on an insert - give an entity or an id.");
-    await expect(db.select("user", [])).resolves.toEqual([]);
+    Post.on({ read: loose, write: loose });
+
+    for (const request of [
+      { v: 1, op: "select", type: "Post", where: [] },
+      { v: 1, op: "insert", type: "Post", data: {} },
+      { v: 1, op: "update", type: "Post", id: 1, data: {} },
+      { v: 1, op: "remove", type: "Post", id: 1 }
+    ]) {
+      const error = await serve(request).catch(e => e) as Error & { cause: Error };
+
+      expect(error).toMatchObject({ code: "failed" });
+      expect(error.cause.message).toBe("A rule for Post can't match author by an object without an id - give an entity or an id.");
+    }
+
+    await expect(db.select("post", [])).resolves.toHaveLength(1);
+  })
+
+  it("will refuse an insert differing from a rule on a subset's property", async () => {
+    class Note extends Type {
+      static subset = { kind: "memo" };
+
+      kind = str();
+      text = str();
+    }
+
+    const db = Memory.new({ Note });
+    const serve = Remote.handle(db);
+
+    Note.on({ write: () => ({ kind: "memo" }) });
+
+    await expect(serve({ v: 1, op: "insert", type: "Note", data: { kind: "other", text: "x" } })).rejects.toMatchObject({ code: "denied" });
+    await expect(db.select("note", [])).resolves.toEqual([]);
+  })
+
+  it("will return an inserted row its caller can't read", async () => {
+    const { serve, Note } = notes();
+
+    Note.on({ read: () => false, write: () => mine });
+
+    await expect(serve({ v: 1, op: "insert", type: "Note", data: { text: "x" }, returns: true })).resolves.toEqual({ id: 1, owner: 1, text: "x" });
+  })
+
+  it("will ignore an order in a rule", async () => {
+    const { db, serve, Note } = notes();
+
+    await db.insert("note", { owner: 1, text: "a" });
+    Note.on({ read: () => ({ owner: 1, text: asc() }), write: () => ({ owner: 1, text: asc() }) });
+
+    await expect(serve({ v: 1, op: "select", type: "Note", where: [] })).resolves.toHaveLength(1);
+    await serve({ v: 1, op: "insert", type: "Note", data: { text: "b" } });
+    await expect(db.select("note", [])).resolves.toHaveLength(2);
   })
 
   it("will refuse an upsert taking over a row outside its rule", async () => {

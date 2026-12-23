@@ -764,10 +764,10 @@ Upload.on({
 | a filter, as `query` takes | the rows matching it |
 | `false`, nothing | refused |
 
-Anything else - a promise, an array, an entity - fails the request.
+Anything else - a promise, an array, an entity - fails the request. So does a filter matching a relation by an object without an id - give an entity or an id.
 
 - A class no `read` covers can't be read, and one no `write` covers can't be written - neither implies the other.
-- A filter joins a read's conditions. An insert takes its equalities as values where the client left them out, and the row it would write must match the filter - one sending a different value is refused, as is one whose equalities contradict each other or the class's `subset`, and a relation fills only from an entity or an id. An update or delete reaches only rows inside it, and an update can't set a property it names.
+- A filter joins a read's conditions. An insert takes its equalities as values where the client left them out, and the row it would write must match the filter - one sending a different value is refused, as is one whose equalities contradict each other or the class's `subset`. An update or delete reaches only rows inside it, and an update can't set a property it names.
 - A filter holding an `undefined` value refuses, where a query would drop the condition - so `{ owner: caller().user }` serves nothing to a caller with no user.
 - An upsert that updates on conflict must pass `write` for `"update"` as well as `"insert"`, and returns the row only where `read` covers it. A plain insert returns the row it wrote either way.
 - Every registration on a class, or a class it extends, must pass, and their filters combine - so one handler is reused across classes, a base class carries a rule for all its subclasses, and a later registration only narrows.
