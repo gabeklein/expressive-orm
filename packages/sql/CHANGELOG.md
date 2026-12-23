@@ -1,5 +1,12 @@
 # @expressive/sql
 
+## 0.21.1
+
+### Patch Changes
+
+- Updated dependencies [[`78d7ce5`](https://github.com/gabeklein/expressive-orm/commit/78d7ce5999c1cbcb6098da635b36f5216a90391b)]:
+  - @expressive/orm@0.30.0
+
 ## 0.21.0
 
 ### Minor Changes
