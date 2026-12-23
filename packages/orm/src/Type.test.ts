@@ -4158,4 +4158,3 @@ describe("on", () => {
     expect(stop()).toBe(false);
   })
 })
-

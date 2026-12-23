@@ -206,7 +206,6 @@ declare namespace Type {
   /** A connection once awaited - `Connection` without `then`. */
   type Connection = import('./Connection').Connection.Ready;
 
-  /** What a rule resolves to - `true` for every row, a filter for the rows matching it, anything else for none. */
   /** Model's lifecycle stages, with hooks around a class's writes - registered with `on`. */
   interface On<T extends Type = Type> extends Model.On<T> {
     /**
@@ -673,7 +672,7 @@ abstract class Type extends Model {
   /**
    * Register hooks for this class and its subclasses, beside Model's lifecycle stages - returns a remover.
    *
-   * `insert`, `update` and `delete` run around writes by id on whichever connection binds the class, each registration in order;
+   * `insert` runs around an insert, `update` and `delete` around a write by id, on whichever connection binds the class, each registration in order;
    * with `update` or `delete` registered, the write selects its row first.
    *
    * @example
@@ -1717,7 +1716,6 @@ function buildConstraints(where: Type.Filter<any>) {
 
 export {
   adopt,
-  buildConstraints,
   narrow,
   newest,
   select,

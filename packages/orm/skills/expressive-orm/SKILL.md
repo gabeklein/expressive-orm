@@ -339,7 +339,7 @@ Upload.on({                                                   // returns a remov
 
 `Class.on(handler)` covers the class and every class extending it, beside Model's lifecycle stages. Register in server code - a module the browser loads ships the handler.
 
-Hooks run host-side around writes by id - `insert(row)` for `new`, `insert` and upserts; `update(row, next)` for `set` and `update(id)`; `delete(row)` for instance `delete()` and `delete(id)`; the floor called directly and a remote client's requests too - so prefer `delete` over `onDelete` for rules that must hold wherever a delete was called. A write by filter, a `Query` write or a cascade skips them. A throw cancels the write; a returned function runs after it, and its throw only logs - in a `transaction`, after commit, never on rollback.
+Hooks run host-side around an insert and a write by id - `insert(row)` for `new`, `insert` and upserts (whatever the upsert ends up doing); `update(row, next)` for `set` and `update(id)`; `delete(row)` for instance `delete()` and `delete(id)`; the floor called directly (for a class the connection lists or has used) and a remote client's requests too - so prefer `delete` over `onDelete` for rules that must hold wherever a delete was called. A write by filter, a `Query` write or a cascade skips them. A `subset` class gets them for rows inside it before the write. A throw cancels the write; a returned function runs after it, and its throw only logs - in a `transaction`, after commit, never on rollback.
 
 ## Live rows
 

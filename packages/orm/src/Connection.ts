@@ -150,7 +150,7 @@ function bound(type: Query.Table){
 }
 
 function hooked(connection: Connection, table: string, key: Hook){
-  const found: [Registered, Query.Table][] = [];
+  const found: [Registered, Query.Table[]][] = [];
   let types: Set<Query.Table> | undefined;
 
   for (const entry of REGISTERED) {
@@ -159,11 +159,14 @@ function hooked(connection: Connection, table: string, key: Hook){
     if (!handler[key])
       continue;
 
-    for (const used of [type, ...types ||= connection._types()])
-      if ((used === type || type.isPrototypeOf(used)) && bound(used) === connection && (used as Type.Class).ref === table) {
-        found.push([entry, used]);
-        break;
-      }
+    const covers = (used: Query.Table) => (
+      (used === type || type.isPrototypeOf(used)) && bound(used) === connection && (used as Type.Class).ref === table
+    );
+
+    const used = [...new Set([type, ...types ||= connection._types()])].filter(covers);
+
+    if (used.length)
+      found.push([entry, used]);
   }
 
   return found;
@@ -178,21 +181,33 @@ function hook(connection: Connection){
     return found.length ? run(found, key, table, act, id, data) : act();
   }
 
-  async function run<R>(found: [Registered, Query.Table][], key: Hook, table: string, act: () => Promise<R>, id?: Connection.Key, data?: Record<string, any>){
+  async function run<R>(found: [Registered, Query.Table[]][], key: Hook, table: string, act: () => Promise<R>, id?: Connection.Key, data?: Record<string, any>){
     const after: (() => unknown)[] = [];
-    const raw = id === undefined ? data : (await connection.select(table, match(found[0][1].fields.get("id")!, id), 1))[0];
+    const raw = id === undefined ? data : (await connection.select(table, match(found[0][1][0].fields.get("id")!, id), 1))[0];
 
     if (raw)
-      for (const [{ type, handler }, { fields }] of found) {
-        const args = [await row(fields, raw)];
-        const { subset = {} } = type as Type.Class;
+      for (const [{ handler }, used] of found) {
+        let fields: Map<string, Field> | undefined;
+        const args: Record<string, any>[] = [];
 
-        const apart = (key: string) => {
-          const field = fields.get(key);
-          return !field || plain(field, args[0][key]) !== plain(field, subset[key]);
-        };
+        for (const type of used) {
+          const { subset = {} } = type as Type.Class;
+          const current = await row(type.fields, raw);
 
-        if (Object.keys(subset).some(apart))
+          const apart = (key: string) => {
+            const field = type.fields.get(key);
+            return !field || plain(field, current[key]) !== plain(field, subset[key]);
+          };
+
+          if (Object.keys(subset).some(apart))
+            continue;
+
+          fields = type.fields;
+          args.push(current);
+          break;
+        }
+
+        if (!fields)
           continue;
 
         if (id !== undefined && data)

@@ -1726,6 +1726,35 @@ describe("on insert and update", () => {
     expect(kept).toHaveBeenCalledTimes(1);
   })
 
+  it("will pick the class a row belongs to", async () => {
+    class Person extends Type {
+      static table = "person";
+      kind = str();
+    }
+
+    class User extends Person {
+      static subset = { kind: "user" };
+      email = str({ nullable: true });
+    }
+
+    class Staff extends Person {
+      static subset = { kind: "staff" };
+      badge = num({ nullable: true });
+    }
+
+    const db = Memory.new([User, Staff]);
+    const removed = vi.fn();
+
+    Person.on({ delete: removed });
+
+    await db.insert("person", { kind: "staff", badge: 7 });
+    await db.insert("person", { kind: "guest" });
+    await db.remove("person", 1);
+    await db.remove("person", 2);
+
+    expect(removed.mock.calls).toEqual([[{ id: 1, kind: "staff", badge: 7 }]]);
+  })
+
   it("will compare a subset by value", async () => {
     class User extends Type {
       name = str();

@@ -1178,11 +1178,15 @@ describe("transaction", () => {
 })
 
 describe("hooks", () => {
-  class Upload extends Type {
-    path = str();
+  function uploads(){
+    return class Upload extends Type {
+      path = str();
+    };
   }
 
   it("will gate and follow deletes by id", async () => {
+    const Upload = uploads();
+
     await TestConnection.new([Upload]);
     const calls: unknown[] = [];
 
@@ -1218,6 +1222,7 @@ describe("hooks", () => {
   })
 
   it("will roll back when a gate throws, and follow only a commit", async () => {
+    const Upload = uploads();
     const db = await TestConnection.new([Upload]);
     const didDelete = vi.fn();
 
