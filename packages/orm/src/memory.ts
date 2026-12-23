@@ -1,5 +1,5 @@
 import { Connection } from './Connection';
-import { Field, identify, match as constraints } from './Field';
+import { columns, Field, identify, match as constraints } from './Field';
 import type { Builder } from './query/Builder';
 import { evaluate, match, NULL, sort } from './query/evaluate';
 import type { Query } from './query/Query';
@@ -39,6 +39,8 @@ declare namespace Memory {
     save(changes: Snapshot): void | Promise<void>;
   }
 }
+
+const KEYS = new WeakMap<Row[], Set<string>>();
 
 function key(type: Query.Table) {
   return type.fields.get("id")!;
@@ -211,6 +213,16 @@ class Memory extends Connection {
     const into = this._table(name);
     const row = primary.parts ? structuredClone(data) : { [primary.column]: into.next, ...structuredClone(data) };
     const id = identify(primary, row);
+    const held = JSON.stringify(id);
+    let keys = KEYS.get(into.rows);
+
+    if (!keys)
+      KEYS.set(into.rows, keys = new Set(into.rows.map(row => JSON.stringify(identify(primary, row)))));
+
+    if (keys.has(held))
+      throw new Error(`${name} already has a row with id ${held}.`);
+
+    keys.add(held);
 
     if (typeof id == "number")
       into.next = Math.max(into.next, id + 1);
@@ -219,6 +231,11 @@ class Memory extends Connection {
     this._notify(name, "insert", id, row);
 
     return row;
+  }
+
+  _rekey(name: string, assign: Row, primary = this._key(name)) {
+    if (columns(primary).some(column => column in assign))
+      KEYS.delete(this._table(name).rows);
   }
 
   async select(name: string, constraints: Type.Constraint[], limit?: number, offset = 0) {
@@ -249,7 +266,7 @@ class Memory extends Connection {
     await this.idle();
 
     const existing = conflict && this._table(name).rows.find(row => (
-      conflict.on.every(column => row[column] === data[column])
+      conflict.on.every(column => match("=", row[column], data[column]))
     ));
 
     let row = existing;
@@ -263,6 +280,7 @@ class Memory extends Connection {
         assign[column] = data[column] ?? null;
 
       Object.assign(existing, assign);
+      this._rekey(name, assign);
       this._notify(name, "update", identify(this._key(name), existing), assign);
     }
     else
@@ -276,6 +294,8 @@ class Memory extends Connection {
     await this.idle();
 
     const test = matches(this._key(name), id);
+
+    this._rekey(name, data);
 
     for (const row of this._table(name).rows)
       if (test(row)) {
@@ -307,6 +327,7 @@ class Memory extends Connection {
     insert: (table, row) => this._add(table.name, row, key(table.type)),
     update: (table, row, assign) => {
       Object.assign(row, assign);
+      this._rekey(table.name, assign, key(table.type));
       this._notify(table.name, "update", identify(key(table.type), row), assign);
     },
     delete: (table, rows) => {

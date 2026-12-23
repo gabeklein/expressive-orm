@@ -1,6 +1,6 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
-import { str } from './fields';
+import { key, num, str } from './fields';
 import { Memory, memory } from './memory';
 import { Builder } from './query/Builder';
 import { Query } from './query/Query';
@@ -92,6 +92,35 @@ describe("insert", () => {
 
     await expect(db.insert("user", { name: "A" }, true)).resolves.toEqual({ id: 1, name: "A" });
     await expect(db.insert("user", { name: "B" }, true)).resolves.toEqual({ id: 2, name: "B" });
+  })
+
+  it("will throw if the id is taken", async () => {
+    class Pair extends Type {
+      id = key(() => [this.a, this.b]);
+      a = num();
+      b = str();
+    }
+
+    const db = Memory.new({ Pair });
+
+    await db.insert("user", { name: "A" });
+    await db.insert("pair", { a: 1, b: "x" });
+
+    await expect(db.insert("user", { id: 1, name: "B" })).rejects.toThrow("user already has a row with id 1.");
+    await expect(db.insert("pair", { a: 1, b: "x" })).rejects.toThrow('pair already has a row with id [1,"x"].');
+
+    await db.update("user", 1, { name: "C" });
+    await expect(db.insert("user", { id: 1 })).rejects.toThrow("user already has a row with id 1.");
+
+    await db.update("user", 1, { id: 5 });
+    await db.insert("user", { id: 1, name: "D" });
+    await db.insert("user", { id: 9 }, false, { on: ["id"], update: ["name"] });
+    await db.insert("user", { id: 7, name: "D" }, false, { on: ["name"], update: ["id"] });
+    await db.insert("user", { id: 1 });
+    await db.remove("user", 5);
+    await db.insert("user", { id: 5 });
+
+    await expect(db.select("user", [])).resolves.toHaveLength(4);
   })
 
   it("will not return row unless asked", async () => {
