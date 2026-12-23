@@ -297,7 +297,7 @@ Post.on({
   },
 
   write(){
-    return { author: session().user };
+    return { author: caller().user };
   }
 });
 
@@ -733,11 +733,11 @@ Statements outside a session use the connection's own pool, which opens a socket
 ```ts
 Upload.on({
   read(){
-    return session().staff || { owner: session().user };
+    return caller().staff || { owner: caller().user };
   },
 
   write(op){
-    return op != "delete" && { owner: session().user };
+    return op != "delete" && { owner: caller().user };
   },
 
   insert(upload){
@@ -768,10 +768,24 @@ Anything else - a promise, an array, an entity - fails the request.
 
 - A class no `read` covers can't be read, and one no `write` covers can't be written - neither implies the other.
 - A filter joins a read's conditions. An insert takes its equalities as values where the client left them out, and the row it would write must match the filter - one sending a different value is refused, as is one whose equalities contradict each other or the class's `subset`, and a relation fills only from an entity or an id. An update or delete reaches only rows inside it, and an update can't set a property it names.
-- A filter holding an `undefined` value refuses, where a query would drop the condition - so `{ owner: session().user }` serves nothing to a caller with no user.
+- A filter holding an `undefined` value refuses, where a query would drop the condition - so `{ owner: caller().user }` serves nothing to a caller with no user.
 - An upsert that updates on conflict must pass `write` for `"update"` as well as `"insert"`, and returns the row only where `read` covers it. A plain insert returns the row it wrote either way.
 - Every registration on a class, or a class it extends, must pass, and their filters combine - so one handler is reused across classes, a base class carries a rule for all its subclasses, and a later registration only narrows.
 - A rule runs synchronously - resolve who is calling before the request reaches the handler. What it throws reaches the caller as thrown, so it can refuse with your own error.
+
+A rule takes no argument: it reads who is calling from wherever your server keeps that for the request. `caller()` above is yours to supply - a framework's session lookup, or `AsyncLocalStorage` where nothing provides one:
+
+```ts
+import { AsyncLocalStorage } from "node:async_hooks";
+
+const callers = new AsyncLocalStorage<{ user?: number, staff?: boolean }>();
+const caller = () => callers.getStore() || {};
+const serve = Remote.handle(db);
+
+async function handle(request: Remote.Request, user?: number){
+  return callers.run({ user }, () => serve(request));
+}
+```
 
 Hooks run around an insert and around an update or delete by id, whoever makes them, on whichever connection binds the class. A class with a `subset` gets them for its own rows only - the row as it is before the write, so an update moving a row into the subset doesn't run them:
 
