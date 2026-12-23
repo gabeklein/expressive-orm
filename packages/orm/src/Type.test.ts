@@ -4137,21 +4137,23 @@ describe("on", () => {
     expect(stop()).toBe(true);
   })
 
-  it("will keep lifecycle stages beside rules", async () => {
+  it("will keep lifecycle stages beside hooks", async () => {
     class Note extends Type {
       text = str();
     }
 
     const setup = vi.fn();
-    const stop = Note.on({ setup, read: { text: "a" } });
+    const insert = vi.fn();
+    const stop = Note.on({ setup, insert });
 
     // @ts-expect-error
-    Note.on({ read: { txt: "a" } });
+    Note.on({ insert: (row: { txt: string }) => {} })();
 
     Memory.new({ Note });
     await Note.new({ text: "a" });
 
     expect(setup).toHaveBeenCalled();
+    expect(insert).toHaveBeenCalledWith({ id: undefined, text: "a" });
     expect(stop()).toBe(true);
     expect(stop()).toBe(false);
   })

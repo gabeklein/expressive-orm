@@ -2,7 +2,7 @@ import { Model } from '@expressive/mvc';
 
 import type { Builder } from './query/Builder';
 import type { Query } from './query/Query';
-import { Field, match, row } from './Field';
+import { Field, match, plain, row } from './Field';
 import type { Type } from './Type';
 
 declare namespace Connection {
@@ -151,6 +151,7 @@ function bound(type: Query.Table){
 
 function hooked(connection: Connection, table: string, key: Hook){
   const found: [Registered, Query.Table][] = [];
+  let types: Set<Query.Table> | undefined;
 
   for (const entry of REGISTERED) {
     const { type, handler } = entry;
@@ -158,7 +159,7 @@ function hooked(connection: Connection, table: string, key: Hook){
     if (!handler[key])
       continue;
 
-    for (const used of [type, ...connection._types()])
+    for (const used of [type, ...types ||= connection._types()])
       if ((used === type || type.isPrototypeOf(used)) && bound(used) === connection && (used as Type.Class).ref === table) {
         found.push([entry, used]);
         break;
@@ -186,7 +187,12 @@ function hook(connection: Connection){
         const args = [await row(fields, raw)];
         const { subset = {} } = type as Type.Class;
 
-        if (Object.keys(subset).some(key => args[0][key] !== subset[key]))
+        const apart = (key: string) => {
+          const field = fields.get(key);
+          return !field || plain(field, args[0][key]) !== plain(field, subset[key]);
+        };
+
+        if (Object.keys(subset).some(apart))
           continue;
 
         if (id !== undefined && data)

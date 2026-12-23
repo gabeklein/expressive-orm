@@ -1726,6 +1726,37 @@ describe("on insert and update", () => {
     expect(kept).toHaveBeenCalledTimes(1);
   })
 
+  it("will compare a subset by value", async () => {
+    class User extends Type {
+      name = str();
+    }
+
+    class Post extends Type {
+      author = one(User, { nullable: true });
+      day = date();
+    }
+
+    Memory.new({ User, Post });
+
+    const ann = await User.insert({ name: "Ann" });
+    const day = new Date("2020-01-01");
+
+    class Mine extends Post {
+      static subset = { author: ann, day: new Date(day) };
+    }
+
+    const removed = vi.fn();
+
+    Mine.on({ delete: removed });
+
+    await Post.insert({ author: ann, day });
+    await Post.insert({ author: null, day });
+    await Post.delete(1);
+    await Post.delete(2);
+
+    expect(removed).toHaveBeenCalledTimes(1);
+  })
+
   it("will reach a subclass bound by assignment", async () => {
     class Base extends Type {
       name = str();
