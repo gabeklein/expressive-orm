@@ -115,14 +115,17 @@ A string is a JSON file on Bun, Node 20.16+/22.3+ and Deno, an IndexedDB databas
 
 ```ts
 const db = Remote.new({ User, Post }, request => api.database(request));                 // client
-const serve = Remote.handle(await SQLiteConnection.new({ User, Post }, "app.db"), {     // server
-  expose: { User: ["name"], Post: ["author", "title"] },
-  check(request, user){ if (!user) throw new Error("Sign in first."); }
+const host = await SQLiteConnection.new({ User, Post }, "app.db");                      // server
+User.on({ read(){ return true } });
+Post.on({
+  read(){ return true },
+  write(){ return { author: session().user } }
 });
-// serve(request, user)
+const serve = Remote.handle(host, { expose: { User: ["name"], Post: ["author", "title"] } });
+// serve(request)
 ```
 
-Requests carry the class's key and field properties - `{ op, type: "Post", where: [["author", "=", 1]] }` - never table or column, so the server alone decides storage. Bind by object under the same keys on both sides; an array, or two classes sharing a table (subsets), throws. The server validates the request and runs it as the class's statics would - values checked, subset scoping every read and write (upserts included), fixed fields and keys refused on update, fields defaulting to `now` on its clock - and its hooks run. Values are plain: a relation travels as its id, objects only to `json`; at most 100 conditions and 1000 list values. Refusals are `Remote.Error` with `code` `version` (request `v` isn't 1), `malformed`, `unknown` (class or property not served), `invalid` (a value or write refused - message says which) or `failed` (`Request failed.`, original as `cause` - storage details stay server-side, hook throws included); errors from `check` pass through as thrown. `expose` names the classes served and the properties each shares (read, filter, write; `id` and key parts always; a hidden field with a default is dropped quietly so the server fills it); `check(request, context)` refuses by throwing or narrows a select by pushing onto `where`. Without them every keyed class is served whole to whoever reaches the handler. Reads, inserts, writes by id, relations and instance writes travel - not `count`, writes by filter, `Query`, `transaction` or live rows.
+Requests carry the class's key and field properties - `{ op, type: "Post", where: [["author", "=", 1]] }` - never table or column, so the server alone decides storage. Bind by object under the same keys on both sides; an array, or two classes sharing a table (subsets), throws. The server validates the request and runs it as the class's statics would - values checked, subset scoping every read and write (upserts included), fixed fields and keys refused on update, fields defaulting to `now` on its clock - and its hooks run. Values are plain: a relation travels as its id, objects only to `json`; at most 100 conditions and 1000 list values. Refusals are `Remote.Error` with `code` `version` (request `v` isn't 1), `malformed`, `unknown` (class or property not served), `invalid` (a value or write refused - message says which) or `failed` (`Request failed.`, original as `cause` - storage details stay server-side, hook throws included); errors from `check` pass through as thrown. `expose` names the classes served and the properties each shares (read, filter, write; `id` and key parts always; a hidden field with a default is dropped quietly so the server fills it); `check(request, context)` refuses by throwing or narrows a select by pushing onto `where`. A class is served only where a rule covers it - `Class.on({ read, write })`, see Rules and hooks: none, and it is `unknown`; no `read`, and reads are `unknown`; no `write`, and writes are `invalid`. Reads, inserts, writes by id, relations and instance writes travel - not `count`, writes by filter, `Query`, `transaction` or live rows.
 
 ## Read and write
 
@@ -324,10 +327,12 @@ export default { fetch: (request: Request) => db.session(() => handle(request)) 
 
 The identity map is process-wide by default: `get(id)` returns an entity already loaded without selecting again, kept current only by live rows. A destroyed entity drops out, so the next `get(id)` selects again. Where other processes write the database - isolates, several servers - wrap each request in `db.session(fn, client?)`: a fresh identity map for that call tree, no live rows for entities loaded inside, and every statement (transactions too) on `client` when the driver takes one. Statements on one client, from any connection on it, join or wait out its transaction; other clients run alongside; a driver that takes no client runs transactions one at a time. The connection never closes `client`. Nested sessions get a fresh map and inherit the client - an entity the inner one deletes or changes stays stale in the outer map. Work that outlives `fn` (un-awaited promises, `waitUntil`) keeps the session's map and client, so end a client only after it settles. `close()` destroys only process-wide entities. A transaction belongs to the client it opened on; a nested session with another client runs outside it. Awaiting the connection inside a session on a client other than its own rejects - sync belongs outside sessions or in a deploy step; so does awaiting it unsynced inside a transaction on its handle, from any session, even while a sync from outside runs - that sync finishes once the transaction ends. Await the connection before opening a transaction on its handle: a sync promise taken outside (`const ready = Promise.resolve(db)`) and awaited inside hangs. A statement left running after its transaction ends runs on its own, waiting out any later transaction. Outside a session nothing changes. Needs `AsyncLocalStorage`, as transactions do.
 
-## Hooks
+## Rules and hooks
 
 ```ts
 Upload.on({                                                   // returns a remover
+  read(){ return session().staff || { owner: session().user } },   // what Remote.handle serves
+  write(op){ return op != "delete" && { owner: session().user } },
   insert(row){ if (!stored(row.path)) throw new Error("no file") },
   update(row, next){ if (row.path != next.path) throw new Error("fixed") },
   delete(row){                                                // every delete by id
@@ -338,6 +343,8 @@ Upload.on({                                                   // returns a remov
 ```
 
 `Class.on(handler)` covers the class and every class extending it, beside Model's lifecycle stages. Register in server code - a module the browser loads ships the handler.
+
+Rules apply to `Remote.handle` requests, never to server code. `read` / `write` are functions returning a rule, called synchronously per request (`write(op)` gets `"insert" | "update" | "delete"`; a promise fails the request; a throw reaches the caller as thrown): `true` every row, a filter as `query` takes (a plain object - anything else fails the request), falsy refused. A filter holding `undefined` refuses too - `{ owner: session().user }` serves nothing without a user. A missing key refuses that side. A filter joins a read's conditions, fills an insert with its equalities and checks the row against the rest, limits an update or delete by id to rows inside it, and fixes the properties it names against updates. An upsert updating on conflict needs `write` for `"update"` too, and returns its row only where `read` covers it. Every registration on a class or one it extends must pass; filters combine.
 
 Hooks run host-side around an insert and a write by id - `insert(row)` for `new`, `insert` and upserts (whatever the upsert ends up doing); `update(row, next)` for `set` and `update(id)`; `delete(row)` for instance `delete()` and `delete(id)`; the floor called directly (for a class the connection lists or has used) and a remote client's requests too - so prefer `delete` over `onDelete` for rules that must hold wherever a delete was called. A write by filter, a `Query` write or a cascade skips them. A `subset` class gets them for rows inside it before the write. A throw cancels the write; a returned function runs after it, and its throw only logs - in a `transaction`, after commit, never on rollback.
 

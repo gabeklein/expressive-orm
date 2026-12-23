@@ -176,7 +176,8 @@ export function match(primary: Field, id: unknown): [string, string, unknown][] 
 }
 
 export function plain(field: Field, value: unknown): unknown {
-  return value instanceof Date ? value.getTime()
+  return Array.isArray(value) ? value.map(item => plain(field, item))
+    : value instanceof Date ? value.getTime()
     : "entity" in field && value && typeof value == "object" ? (value as { id?: unknown }).id
     : value;
 }

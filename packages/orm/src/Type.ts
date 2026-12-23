@@ -206,8 +206,33 @@ declare namespace Type {
   /** A connection once awaited - `Connection` without `then`. */
   type Connection = import('./Connection').Connection.Ready;
 
-  /** Model's lifecycle stages, with hooks around a class's writes - registered with `on`. */
+  /**
+   * What a rule resolves to - `true` for every row, a filter for the rows matching it, falsy for none.
+   *
+   * A filter holding an `undefined` value is for none.
+   */
+  type Rule<T extends Type = Type> = boolean | Filter<T> | null | undefined;
+
+  /** Model's lifecycle stages, with rules and hooks for a class's rows - registered with `on`. */
   interface On<T extends Type = Type> extends Model.On<T> {
+    /**
+     * Rows a `Remote.handle` request may read - called per request, returning a rule.
+     *
+     * Absent from every registration covering a class, its reads are refused.
+     * Runs synchronously; a returned promise fails the request, and what it throws reaches the caller as thrown.
+     */
+    read?: () => Rule<T>;
+
+    /**
+     * Rows a `Remote.handle` request may insert, update or delete - called per request with the operation, returning a rule.
+     *
+     * Absent from every registration covering a class, its writes are refused.
+     * An insert takes the filter's equalities as values, and the row it would write must match the rest.
+     * An update can't set a property the filter names. Runs synchronously; a returned promise fails the request, and what it throws reaches the caller as thrown.
+     * An upsert that updates on conflict is asked for `"update"` as well.
+     */
+    write?: (op: "insert" | "update" | "delete") => Rule<T>;
+
     /**
      * Runs before a row is inserted, receiving its values as `query` would resolve them - a throw cancels the insert.
      *
@@ -252,6 +277,7 @@ declare namespace Type {
     List,
     On,
     Query,
+    Rule,
     Update
   }
 }
@@ -417,7 +443,7 @@ function view(type: typeof Type): boolean {
 
 VIEW.of = type => view(type as typeof Type);
 
-const HOOKS = ["insert", "update", "delete"];
+const RULED = ["read", "write", "insert", "update", "delete"];
 
 function root(type: typeof Type): typeof Type {
   return !LISTED.has(type) && view(type) ? root(Object.getPrototypeOf(type)) : type;
@@ -671,13 +697,18 @@ abstract class Type extends Model {
   static on<T extends Type>(this: Type.Class<T>, setup: NonNullable<Model.On<T>["setup"]>): () => boolean;
 
   /**
-   * Register hooks for this class and its subclasses, beside Model's lifecycle stages - returns a remover.
+   * Register rules and hooks for this class and its subclasses, beside Model's lifecycle stages - returns a remover.
    *
+   * `read` and `write` say what `Remote.handle` serves: every registration on a class or one it extends must pass, and their filters combine.
    * `insert` runs around an insert, `update` and `delete` around a write by id, on whichever connection binds the class, each registration in order;
    * with `update` or `delete` registered, the write selects its row first.
    *
    * @example
    * User.on({
+   *   read(){
+   *     return true;
+   *   },
+   *
    *   delete(row){
    *     if (row.id == 1)
    *       throw new Error("The first user stays.");
@@ -689,9 +720,13 @@ abstract class Type extends Model {
   static on<T extends Type>(this: Type.Class<T>, handler: Type.On<T>): () => boolean;
 
   static on<T extends Type>(this: Type.Class<T>, handler: Type.On<T> | NonNullable<Model.On<T>["setup"]>){
+    for (const key of ["read", "write"] as const)
+      if (typeof handler != "function" && handler[key] !== undefined && typeof handler[key] != "function")
+        throw new Error(`${this.name}.on takes ${key} as a function returning a rule.`);
+
     const stop = (Model.on as Function).call(this, handler) as () => boolean;
 
-    if (typeof handler == "function" || !HOOKS.some(key => key in handler))
+    if (typeof handler == "function" || !RULED.some(key => key in handler))
       return stop;
 
     const entry = { type: this, handler };
@@ -1717,6 +1752,7 @@ function buildConstraints(where: Type.Filter<any>) {
 
 export {
   adopt,
+  buildConstraints,
   narrow,
   newest,
   select,

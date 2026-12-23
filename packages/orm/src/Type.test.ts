@@ -2898,8 +2898,10 @@ describe("live rows", () => {
     }
 
     const user = await User.new({ name: "Gabe" });
+    const db = User.connection as Memory;
 
-    await User.connection.insert(User.ref, { id: user.id, name: "Copy" });
+    db._table(User.ref).rows = [];
+    await db.insert(User.ref, { id: user.id, name: "Copy" });
     await settled();
 
     expect(user.name).toBe("Gabe");
@@ -4137,14 +4139,14 @@ describe("on", () => {
     expect(stop()).toBe(true);
   })
 
-  it("will keep lifecycle stages beside hooks", async () => {
+  it("will keep lifecycle stages beside rules and hooks", async () => {
     class Note extends Type {
       text = str();
     }
 
     const setup = vi.fn();
     const insert = vi.fn();
-    const stop = Note.on({ setup, insert });
+    const stop = Note.on({ setup, insert, read: () => ({ text: "a" }) });
 
     // @ts-expect-error
     Note.on({ insert: (row: { txt: string }) => {} })();
@@ -4162,6 +4164,12 @@ describe("on", () => {
         return id;
       }
     })();
+
+    // @ts-expect-error
+    Note.on({ read: () => ({ txt: "a" }) });
+
+    // @ts-expect-error
+    expect(() => Note.on({ read: true })).toThrow("Note.on takes read as a function returning a rule.");
 
     Memory.new({ Note });
     await Note.new({ text: "a" });
