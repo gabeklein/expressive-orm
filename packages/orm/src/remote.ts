@@ -275,10 +275,6 @@ class Remote extends Connection {
       const takeover = merges.length ? allowed(type, "update") : [];
       const readable = request.op == "insert" && request.returns && request.conflict ? allowed(type, "select", true) : [];
 
-      for (const [name] of takeover)
-        if (merges.includes(name))
-          throw new RemoteError("denied", `${type.name}.${name} is fixed by its rule.`);
-
       await check?.(request, context as C);
 
       const invalid = async <T>(run: () => T | Promise<T>) => {
@@ -321,12 +317,18 @@ class Remote extends Connection {
 
       const values = prepared ? await row(type.fields, prepared) : {};
 
-      for (const [name, op, value] of prepared ? scope : []) {
+      const fits = ([name, op, value]: Type.Constraint) => {
         const target = type.fields.get(name)!;
 
-        if (!(op in NULL ? NULL[op](values[name]) : match(op, plain(target, values[name]), plain(target, value))))
-          throw outside();
-      }
+        return op in NULL ? NULL[op](values[name]) : match(op, values[name], plain(target, value));
+      };
+
+      if (prepared && !scope.every(fits))
+        throw outside();
+
+      for (const constraint of takeover)
+        if (merges.includes(constraint[0]) && !fits(constraint))
+          throw new RemoteError("denied", `${type.name}.${constraint[0]} is fixed by its rule.`);
 
       if (request.op == "update")
         for (const [name, value] of Object.entries(own(request.data))) {

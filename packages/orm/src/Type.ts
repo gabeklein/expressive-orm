@@ -209,7 +209,7 @@ declare namespace Type {
   /**
    * What a rule resolves to - `true` for every row, a filter for the rows matching it, falsy for none.
    *
-   * A filter holding an `undefined` value is for none.
+   * A filter with no condition, or holding an `undefined` value, is for none. A relation matched by an object without an id fails the request.
    */
   type Rule<T extends Type = Type> = boolean | Filter<T> | null | undefined;
 

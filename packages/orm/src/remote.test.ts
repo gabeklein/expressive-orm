@@ -921,7 +921,7 @@ describe("rules", () => {
     await db.insert("user", { email: "them" });
     await db.insert("post", { author: 1 });
 
-    const loose = () => ({ author: {} });
+    const loose = () => ({ author: { id: null } }) as {};
 
     Post.on({ read: loose, write: loose });
 
@@ -953,6 +953,7 @@ describe("rules", () => {
     const empty = () => ({ text: asc() });
 
     await db.insert("note", { id: 1, owner: 1, text: "a" });
+    Note.on({ read: () => mine });
     Note.on({ read: () => ({}), write: op => op == "update" ? empty() : true });
 
     await expect(serve({ v: 1, op: "select", type: "Note", where: [] })).rejects.toMatchObject({ code: "denied", message: "Note can't be read." });
@@ -1003,7 +1004,7 @@ describe("rules", () => {
 
   it("will hold an upsert's update to the update rule", async () => {
     const { db, serve, all, Note } = notes();
-    const upsert = (id: number, update = ["text"]) => serve({ v: 1, op: "insert", type: "Note", data: { id, owner: 1, text: "new" }, conflict: { on: ["id"], update } });
+    const upsert = (id: number, update = ["text"], owner = 1) => serve({ v: 1, op: "insert", type: "Note", data: { id, owner, text: "new" }, conflict: { on: ["id"], update } });
 
     await db.insert("note", { owner: 1, text: "mine" });
     await db.insert("note", { owner: 2, text: "theirs" });
@@ -1017,8 +1018,8 @@ describe("rules", () => {
     Note.on({ write: op => op == "insert" || mine });
 
     await expect(upsert(2)).rejects.toThrow("Note can't take a row outside its rule.");
-    await expect(upsert(1, ["text", "owner"])).rejects.toMatchObject({ code: "denied", message: "Note.owner is fixed by its rule." });
-    await upsert(1);
+    await expect(upsert(1, ["text", "owner"], 2)).rejects.toMatchObject({ code: "denied", message: "Note.owner is fixed by its rule." });
+    await upsert(1, ["text", "owner"]);
 
     await expect(all()).resolves.toEqual([{ id: 1, owner: 1, text: "new" }, { id: 2, owner: 2, text: "theirs" }]);
   })
