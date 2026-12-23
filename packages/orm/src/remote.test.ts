@@ -950,7 +950,7 @@ describe("rules", () => {
 
   it("will refuse a rule's empty filter", async () => {
     const { db, serve, Note } = notes();
-    const empty = () => ({ ...undefined, text: asc() });
+    const empty = () => ({ text: asc() });
 
     await db.insert("note", { id: 1, owner: 1, text: "a" });
     Note.on({ read: () => ({}), write: op => op == "update" ? empty() : true });
