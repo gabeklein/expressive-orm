@@ -554,7 +554,7 @@ describe("handle", () => {
   it("will hide a failure past validation", async () => {
     const { server, serve } = pair();
 
-    server.before(server.using.values().next().value as typeof Type, {
+    (server.using.values().next().value as typeof Type).on({
       delete(){
         throw new Error("table people is locked");
       }

@@ -4120,3 +4120,55 @@ it("will not write for an empty patch", async () => {
 
   expect(update).not.toHaveBeenCalled();
 })
+
+describe("on", () => {
+  it("will pass a setup handler to Model", async () => {
+    class Note extends Type {
+      text = str();
+    }
+
+    const didSetup = vi.fn();
+    const stop = Note.on(didSetup);
+
+    Memory.new({ Note });
+    await Note.new({ text: "a" });
+
+    expect(didSetup).toHaveBeenCalled();
+    expect(stop()).toBe(true);
+  })
+
+  it("will keep lifecycle stages beside hooks", async () => {
+    class Note extends Type {
+      text = str();
+    }
+
+    const setup = vi.fn();
+    const insert = vi.fn();
+    const stop = Note.on({ setup, insert });
+
+    // @ts-expect-error
+    Note.on({ insert: (row: { txt: string }) => {} })();
+
+    Note.on({
+      insert: row => {
+        // @ts-expect-error
+        const id: string | number = row.id;
+
+        return id;
+      },
+      delete: row => {
+        const id: string | number = row.id;
+
+        return id;
+      }
+    })();
+
+    Memory.new({ Note });
+    await Note.new({ text: "a" });
+
+    expect(setup).toHaveBeenCalled();
+    expect(insert).toHaveBeenCalledWith({ id: undefined, text: "a" });
+    expect(stop()).toBe(true);
+    expect(stop()).toBe(false);
+  })
+})

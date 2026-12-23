@@ -1,7 +1,7 @@
 import { Context, Model } from '@expressive/mvc';
 import { event, listener, observer, touch } from '@expressive/mvc/observable';
 
-import { ambient, Connection, forget, LISTED, NAMED, VIEW } from './Connection';
+import { ambient, Connection, forget, LISTED, NAMED, REGISTERED, VIEW } from './Connection';
 import { FIELDS, Key, num, PEEK, peek, placeholder, RECENT, write } from './fields';
 import { columns, Field, Fixes, fixes, match, Omits, Optional, present, row, underscore, updates } from './Field';
 import { thenable } from './query/Builder';
@@ -206,6 +206,37 @@ declare namespace Type {
   /** A connection once awaited - `Connection` without `then`. */
   type Connection = import('./Connection').Connection.Ready;
 
+  /** Model's lifecycle stages, with hooks around a class's writes - registered with `on`. */
+  interface On<T extends Type = Type> extends Model.On<T> {
+    /**
+     * Runs before a row is inserted, receiving its values as `query` would resolve them - a throw cancels the insert.
+     *
+     * Covers `new`, `insert` and an upsert, which may leave or update an existing row. Values the database fills, such as an incrementing id, are absent.
+     * A function it returns runs after the insert - see `delete`.
+     */
+    insert?: (row: Omit<Columns<T>, "id"> & Partial<Pick<T, "id">>) => unknown;
+
+    /**
+     * Runs before a row is updated by id, receiving it as it is and as it will be - a throw cancels the update.
+     *
+     * Covers instance `set` and static `update(id)`; an update by filter skips it. A missing row skips it.
+     * A function it returns runs after the update - see `delete`.
+     */
+    update?: (row: Columns<T>, next: Columns<T>) => unknown;
+
+    /**
+     * Runs before a row is deleted by id, receiving it as `query` resolves it - a throw cancels the delete.
+     *
+     * Covers instance `delete()`, static `delete(id)` and `remove` called directly; a delete by filter skips it.
+     * Runs inside the transaction when there is one. A missing row skips it.
+     * A throw or rejection propagates to the caller and the row stays. Through `Remote.handle` the client gets `Request failed.`, the throw as its `cause`.
+     * A function it returns runs after the delete, awaited before the delete resolves - inside a transaction, after commit and never after a rollback.
+     * A throw or rejection from that function is logged with `console.error`, never rejecting the delete.
+     * A promise is awaited; any other return value is ignored.
+     */
+    delete?: (row: Columns<T>) => unknown;
+  }
+
   export {
     Async,
     Class,
@@ -219,6 +250,7 @@ declare namespace Type {
     Instance,
     Filter,
     List,
+    On,
     Query,
     Update
   }
@@ -384,6 +416,8 @@ function view(type: typeof Type): boolean {
 }
 
 VIEW.of = type => view(type as typeof Type);
+
+const HOOKS = ["insert", "update", "delete"];
 
 function root(type: typeof Type): typeof Type {
   return !LISTED.has(type) && view(type) ? root(Object.getPrototypeOf(type)) : type;
@@ -631,6 +665,40 @@ abstract class Type extends Model {
 
   static set table(value: string) {
     Object.defineProperty(this, 'table', { value, writable: true });
+  }
+
+  /** Model's `on` - register a setup handler for every instance of this class and its subclasses. */
+  static on<T extends Type>(this: Type.Class<T>, setup: NonNullable<Model.On<T>["setup"]>): () => boolean;
+
+  /**
+   * Register hooks for this class and its subclasses, beside Model's lifecycle stages - returns a remover.
+   *
+   * `insert` runs around an insert, `update` and `delete` around a write by id, on whichever connection binds the class, each registration in order;
+   * with `update` or `delete` registered, the write selects its row first.
+   *
+   * @example
+   * User.on({
+   *   delete(row){
+   *     if (row.id == 1)
+   *       throw new Error("The first user stays.");
+   *
+   *     return () => console.log("deleted", row.id);
+   *   }
+   * });
+   */
+  static on<T extends Type>(this: Type.Class<T>, handler: Type.On<T>): () => boolean;
+
+  static on<T extends Type>(this: Type.Class<T>, handler: Type.On<T> | NonNullable<Model.On<T>["setup"]>){
+    const stop = (Model.on as Function).call(this, handler) as () => boolean;
+
+    if (typeof handler == "function" || !HOOKS.some(key => key in handler))
+      return stop;
+
+    const entry = { type: this, handler };
+
+    REGISTERED.add(entry);
+
+    return () => [stop(), REGISTERED.delete(entry)].includes(true);
   }
 
   static get ref() {
