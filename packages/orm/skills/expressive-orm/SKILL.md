@@ -327,11 +327,19 @@ The identity map is process-wide by default: `get(id)` returns an entity already
 ## Hooks
 
 ```ts
-db.before(Upload, { delete(row){ if (row.locked) throw new Error("locked") } });   // a gate; returns a remover
-db.after(Upload, { async delete(row){ await bucket.delete(row.path) } });         // best effort; returns a remover
+Upload.on({                                                   // returns a remover
+  insert(row){ if (!stored(row.path)) throw new Error("no file") },
+  update(row, next){ if (row.path != next.path) throw new Error("fixed") },
+  delete(row){                                                // every delete by id
+    if (row.locked) throw new Error("locked");
+    return () => bucket.delete(row.path);                     // after the delete, best effort
+  }
+});
 ```
 
-They run host-side for deletes by id - instance `delete()`, static `delete(id)`, or `remove(table, id)` from a remote client - so prefer them over `onDelete` for rules that must hold wherever a delete was called. A delete by filter, a `Query` delete or a cascade skips both. `before` throwing cancels the delete; `after` throwing only logs. In a `transaction`, `after` runs after commit, never on rollback.
+`Class.on(handler)` covers the class and every class extending it, beside Model's lifecycle stages. Register in server code - a module the browser loads ships the handler.
+
+Hooks run host-side around writes by id - `insert(row)` for `new`, `insert` and upserts; `update(row, next)` for `set` and `update(id)`; `delete(row)` for instance `delete()` and `delete(id)`; the floor called directly and a remote client's requests too - so prefer `delete` over `onDelete` for rules that must hold wherever a delete was called. A write by filter, a `Query` write or a cascade skips them. A throw cancels the write; a returned function runs after it, and its throw only logs - in a `transaction`, after commit, never on rollback.
 
 ## Live rows
 

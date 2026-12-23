@@ -716,27 +716,36 @@ Statements outside a session use the connection's own pool, which opens a socket
 ## Hooks
 
 ```ts
-const db = await SQLiteConnection.new([User, Upload], "app.db");
+Upload.on({
+  insert(upload){
+    if (!stored(upload.path))
+      throw new Error("Upload its file first.");
+  },
 
-db.before(Upload, {
   delete(upload){
     if (upload.locked)
       throw new Error("Upload is locked.");
-  }
-});
 
-db.after(Upload, {
-  async delete(upload){
-    await bucket.delete(upload.path);
+    return () => bucket.delete(upload.path);
   }
 });
 ```
 
-`connection.before(Type, hooks)` and `connection.after(Type, hooks)` register handlers on the host that owns the connection, and each returns a function that removes them. Classes bound to another connection, such as a browser client sharing them, never run them. Both see deletes by id - `entity.delete()`, `Type.delete(id)`, or `remove(table, id)` called directly, as a remote client does - and receive the row as `query` returns it. A delete by filter, a `Query` delete or a database cascade runs neither. With a handler registered for the table, a delete by id selects its row once for both phases; without one, it does not. A missing row runs neither.
+`Class.on(handler)` registers hooks for a class and every class extending it, beside the lifecycle stages a `Model` takes there, and returns a function that removes them. Register in server code: a module the browser also loads would ship the handler and run its hooks there too.
 
-`before` is a gate: its handlers run in order before the row is removed, inside the `transaction` when there is one. A throw or rejection cancels the delete - the row stays, no `after` handler runs, and the error reaches the caller.
+Hooks run around writes by id, whoever makes them, on whichever connection binds the class. A class with a `subset` gets them for its own rows only:
 
-`after` is best effort: every handler runs after the row is removed and is awaited before the delete resolves. A throw or rejection is logged with `console.error` and never fails the delete. Inside a `transaction` they run after the commit, once the connection is released, and before `transaction` resolves; they never run on rollback.
+| Hook | Runs before | Receives |
+|---|---|---|
+| `insert(row)` | `new`, `insert`, an upsert | the values, less any the database fills |
+| `update(row, next)` | `entity.set`, `Type.update(id)` | the row as it is, and as it will be |
+| `delete(row)` | `entity.delete()`, `Type.delete(id)` | the row |
+
+The connection's `insert`, `update` and `remove` called directly run them too, as a remote client's requests do. A write by filter, a `Query` write or a database cascade skips them. With `update` or `delete` registered, the write selects its row first; a missing row skips the hook.
+
+A hook is a gate: handlers run in order before the write, inside the `transaction` when there is one. A throw or rejection cancels it and reaches the caller.
+
+A function it returns is best effort: it runs after the write and is awaited before the write resolves. A throw or rejection is logged with `console.error` and never fails the write. Inside a `transaction` it runs after the commit, once the connection is released, and before `transaction` resolves; never on rollback.
 
 ## Live rows
 
